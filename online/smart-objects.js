@@ -26,6 +26,26 @@ const SmartObjects=(()=>{
     if(source)return {name:source.name,id:image.dataset.smartId};
     if(image?.dataset.smartMissing)return {name:image.dataset.smartMissing,id:image.dataset.smartId,missing:true};
   }
+  // A pre-1.6 working copy contains only the cached PNG. Never assign a source
+  // on the basis of its layer name alone, even if there is only one candidate.
+  function reconnect(pages,owner,original){
+    const target=owner.localName==='image'?owner:owner.querySelector(':scope > image');
+    if(!target||imageOf(owner))throw Error('请选择旧稿中需要找回的图片。');
+    const candidates=new Map();
+    for(const page of original)for(const node of M.drawables(page)){
+      if(node.dataset.kind!=='image'||node.dataset.name!==owner.dataset.name)continue;
+      const image=imageOf(node);
+      if(!image||!original.smartSources?.has(image.dataset.smartId))continue;
+      if(!['x','y','width','height','href'].every(k=>target.getAttribute(k)===image.getAttribute(k)))continue;
+      candidates.set(image.dataset.smartId,image);
+    }
+    if(candidates.size!==1)throw Error('原稿中没有唯一匹配的智能对象。请核对所选图层和原始 PSD 文件。');
+    const [id,match]=candidates.entries().next().value;
+    target.dataset.smartId=id;
+    target.dataset.smartPlacement=match.dataset.smartPlacement;
+    pages.smartSources=new Map(pages.smartSources);
+    pages.smartSources.set(id,original.smartSources.get(id));
+  }
   function used(pages,sources){
     const result=new Map();
     if(!sources?.size)return result;
@@ -69,32 +89,53 @@ const SmartObjects=(()=>{
     if(pages.length!==1)throw Error('这个智能对象包含多块画板。请先单独编辑源文件，再替换内容。');
     return pages;
   }
-  // Apply the full object plane, not the trimmed layer bitmap bounds. A rotated
-  // instance can have a much larger transparent area than its current preview.
-  function updatePreview(image,data,url,width,height,ppi){
-    const [x,y,rx,ry,,,lx,ly]=data.nonAffineTransform||data.transform;
-    const local=new DOMMatrix([(rx-x)/width,(ry-y)/width,(lx-x)/height,(ly-y)/height,x,y]);
-    const prior=image.transform.baseVal.consolidate()?.matrix;
-    M.transform(image,prior?new DOMMatrix([prior.a,prior.b,prior.c,prior.d,prior.e,prior.f]).multiply(local):local);
-    image.setAttribute('x',0);image.setAttribute('y',0);
-    image.setAttribute('width',width);image.setAttribute('height',height);
+  // Photoshop stores a full placement quad but trims transparent margins from
+  // its preview bitmap. Keep those coordinate systems separate after editing.
+  function updatePreview(image,data,canvas,ppi){
+    const {width,height}=canvas;
+    const quad=data.nonAffineTransform||data.transform;
+    const [x,y,rx,ry,bx,by,lx,ly]=quad;
+    const left=Math.floor(Math.min(x,rx,bx,lx)),top=Math.floor(Math.min(y,ry,by,ly));
+    const w=Math.ceil(Math.max(x,rx,bx,lx))-left,h=Math.ceil(Math.max(y,ry,by,ly))-top;
+    if(w<1||h<1||w*h>60e6||Math.max(w,h)>30000)throw Error('智能对象的预览尺寸超出浏览器范围。');
+    const view=document.createElement('canvas');view.width=w;view.height=h;
+    const ctx=view.getContext('2d',{willReadFrequently:true});
+    ctx.setTransform((rx-x)/width,(ry-y)/width,(lx-x)/height,(ly-y)/height,x-left,y-top);
+    ctx.drawImage(canvas,0,0);
+    const pixels=ctx.getImageData(0,0,w,h).data;
+    let x0=w,x1=0,y0=h,y1=0;
+    for(let row=0;row<h;row++){
+      const offset=row*w*4+3;
+      let start=0,end=w;
+      while(start<w&&!pixels[offset+start*4])start++;
+      if(start===w)continue;
+      while(end>start&&!pixels[offset+(end-1)*4])end--;
+      x0=Math.min(x0,start);x1=Math.max(x1,end);y0=Math.min(y0,row);y1=row+1;
+    }
+    if(x1<=x0){x0=y0=0;x1=w;y1=h;}
+    const crop=document.createElement('canvas');
+    crop.width=x1-x0;crop.height=y1-y0;
+    crop.getContext('2d').drawImage(view,-x0,-y0);
+    view.width=1;
+    const url=crop.toDataURL('image/png');
+    if(!url.startsWith('data:image/png'))throw Error('智能对象预览生成失败。');
+    image.setAttribute('x',left+x0);image.setAttribute('y',top+y0);
+    image.setAttribute('width',crop.width);image.setAttribute('height',crop.height);
     image.setAttribute('href',url);image.setAttribute('preserveAspectRatio','none');
     delete image.dataset.smartMissing;
     image.dataset.smartPlacement=JSON.stringify({
-      width,height,type:'raster',resolution:{units:'Density',value:ppi},transform:[0,0,width,0,width,height,0,height]
+      width,height,type:'raster',resolution:{units:'Density',value:ppi},transform:quad
     });
   }
   async function apply(parent,id,content,replacementName){
     const source=parent.smartSources?.get(id),instances=placements(parent,id);
     if((!source&&!replacementName)||!instances.length)throw Error('原画板中已找不到这个智能对象。');
     if(instances.some(({data})=>!affine(data)))throw Error('该对象含透视或网格变形，暂时无法准确回写。可先导出内部工程。');
-    const {blob,canvas,width,height,ppi}=await VectorFormats.embeddedPSD(content);
-    const url=canvas.toDataURL('image/png');
-    canvas.width=1;
-    if(!url.startsWith('data:image/png'))throw Error('智能对象预览生成失败。');
+    const {blob,canvas,ppi}=await VectorFormats.embeddedPSD(content);
     const changed=new Map();
     for(const {page} of instances)if(!changed.has(page))changed.set(page,page.cloneNode(true));
-    for(const {image,data} of placements([...changed.values()],id))updatePreview(image,data,url,width,height,ppi);
+    for(const {image,data} of placements([...changed.values()],id))updatePreview(image,data,canvas,ppi);
+    canvas.width=1;
     const pages=parent.map(page=>changed.get(page)||page);
     pages.smartSources=new Map(parent.smartSources);
     const name=(replacementName||source.name).replace(/\.[^.]+$/,'')+'.psb';
@@ -166,5 +207,5 @@ const SmartObjects=(()=>{
     }
     return {project,sources};
   }
-  return {importer,describe,used,placements,open,apply,placedLayer,offset,linkFiles,pack,unpack};
+  return {importer,describe,reconnect,used,placements,open,apply,placedLayer,offset,linkFiles,pack,unpack};
 })();

@@ -166,6 +166,7 @@ function selectionBox(box){
   const o=chosen(),whole=o&&['x','y','w','h'].every(k=>Math.abs(o.box[k]-o.hit[k])<.02);
   $('selection').classList.toggle('no-grips',(!whole&&groupIds.length<2)||!!photoTarget||tool==='hand');
   Object.assign($('selection').style,{left:box.x*px+'px',top:box.y*px+'px',width:Math.max(2,box.w*px)+'px',height:Math.max(2,box.h*px)+'px'});
+  window.SmartEditor?.position(box);
 }
 function view(){
   scheduleRulers();const d=doc();if(!d){$('surface').style.width=$('surface').style.height='100%';return;}

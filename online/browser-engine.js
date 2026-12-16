@@ -79,6 +79,14 @@ async function action(a){
   const p=current(),v=p.viewBox.baseVal;M.mount(p);let e=a.id?row(a.id):null;
   if(parents.length&&['pageAdd','pageCopy','pageDelete'].includes(a.kind))throw Error('智能对象内容使用单个画板。');
   switch(a.kind){
+    case 'smartRecover':{
+      const file=files.get(a.asset);
+      try{
+        if(!file||!/.(psd|psb)$/i.test(file.name))throw Error('请选择原始 PSD 或 PSB 文件。');
+        SmartObjects.reconnect(pages,e,await F.open(file));
+      }finally{files.delete(a.asset);}
+      break;
+    }
     case 'smartReplace':{
       const f=files.get(a.asset),info=SmartObjects.describe(e,pages.smartSources);
       if(!f||!info?.id)throw Error('请重新选择智能对象和替换文件。');

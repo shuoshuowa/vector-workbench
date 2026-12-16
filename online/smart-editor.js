@@ -9,10 +9,34 @@
   controls.hidden=true;
   controls.innerHTML='<h3>智能对象</h3><p id="smartSource"></p><button class="primary wide" id="smartEdit">编辑内容</button><button class="outline wide" id="smartReplace">替换内容…</button><input type="file" id="smartFile" accept=".psd,.psb,.png,.jpg,.jpeg,.pdf,.ai,.svg,.eps,.vqproj" hidden>';
   $('maskBox').before(controls);
+  const shortcut=document.createElement('button');
+  shortcut.id='smartShortcut';shortcut.type='button';shortcut.hidden=true;
+  $('selection').append(shortcut);
+  for(const event of ['pointerdown','dblclick'])shortcut.addEventListener(event,e=>e.stopPropagation());
+  shortcut.onclick=()=>open(chosen());
+  const recover=document.createElement('button'),original=document.createElement('input');
+  recover.type='button';recover.id='smartRecover';recover.className='outline wide';recover.hidden=true;
+  recover.textContent='从原稿找回智能对象…';
+  original.type='file';original.id='smartOriginal';original.accept='.psd,.psb';original.hidden=true;
+  $('maskBox').append(recover,original);
+  recover.onclick=()=>original.click();
+  original.onchange=event=>{
+    const file=event.target.files[0],o=chosen();event.target.value='';
+    if(!file||!o||working||!allowLeave())return;
+    run('正在从原稿匹配智能对象…',async()=>{
+      const asset=await upload(file);
+      await api('act',{action:{id:o.id,kind:'smartRecover',asset}});
+      if(chosen()?.smart)await api('smartOpen',{action:{id:selected}});
+    });
+  };
 
   function inspect(o){
+    recover.hidden=!!o.smart||o.type!=='image'||!/.(psd|psb|vqproj)$/i.test(doc().name);
+    shortcut.hidden=!o.smart;
     controls.hidden=!o.smart;
     if(!o.smart)return;
+    shortcut.textContent=o.smart.missing?'选择源文件…':'编辑智能对象';
+    shortcut.title=o.smart.name;
     $('kind').textContent='智能对象';
     $('maskBox').hidden=true;
     const count=VectorBrowser.smartCount(o.smart.id);
@@ -51,6 +75,11 @@
     $('modified').hidden=!context.changed&&!context.unsavedParent;
   }
   document.addEventListener('keydown',e=>{
+    if(e.key==='Enter'&&!e.repeat&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&
+       chosen()?.smart&&tool==='select'&&!document.querySelector('dialog[open]')&&
+       (e.target===document.body||e.target===$('surface')||e.target.closest('.object'))){
+      e.preventDefault();e.stopImmediatePropagation();open(chosen());return;
+    }
     if(!state.smartContext||e.isComposing||document.querySelector('dialog[open]'))return;
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!e.altKey){
       e.preventDefault();e.stopImmediatePropagation();
@@ -71,7 +100,16 @@
       await api('act',{action:{id:o.id,kind:'smartReplace',asset}});
     });
   };
-  window.SmartEditor={inspect,open,sync,apply:()=>leave(true)};
+  function position(box){
+    shortcut.hidden=!box||!chosen()?.smart||!!photoTarget||tool!=='select'||!!drag||!!pan;
+    if(shortcut.hidden)return;
+    const selection=$('selection').getBoundingClientRect(),view=$('viewport').getBoundingClientRect();
+    const limit=view.right-shortcut.offsetWidth-8;
+    shortcut.style.left=(Math.max(view.left+8,Math.min(selection.left,limit))-selection.left)+'px';
+    shortcut.style.top=selection.top-view.top>=46?'-39px':'10px';
+  }
+  $('viewport').addEventListener('scroll',()=>position(chosen()?.hit),{passive:true});
+  window.SmartEditor={inspect,open,sync,position,apply:()=>leave(true)};
   sync();
   if(chosen())inspect(chosen());
 })();

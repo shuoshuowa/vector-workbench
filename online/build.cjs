@@ -63,7 +63,9 @@ for(const [from,to] of Object.entries({'fzstd/umd/index.js':'fzstd.js','fflate/u
 fs.copyFileSync(path.join(__dirname,'illustrator-layout.jsx'),path.join(out,'illustrator-layout.jsx'));
 // ag-psd already decodes Photoshop's global text-engine cache while reading Txt2.
 const psdBundle=path.join(lib,'psd.js'),frameTable='const TextFrameSet = engineData2.ResourceDict.TextFrameSet;';
-fs.writeFileSync(psdBundle,replace(fs.readFileSync(psdBundle,'utf8'),frameTable,
+// Some Photoshop file-open descriptors omit the optional layer-comp metadata.
+const psdReader=replace(fs.readFileSync(psdBundle,'utf8'),'if (fileOpenDescriptor) {','if (fileOpenDescriptor?.compInfo) {');
+fs.writeFileSync(psdBundle,replace(psdReader,frameTable,
   "if(reader.onTextLayout)reader.onTextLayout(layersByIndex,engineData2.EngineDict['Editors?']);\n    "+frameTable));
 const writer=path.join(lib,'svg-to-pdf.js'),originalWriter=fs.readFileSync(writer,'utf8');
 const oldGlyphLoop=/for \(let j = 0, pos = childElem\._pos; j < pos\.length; j\+\+\) \{[\s\S]*?docWriteGlyph\(pos\[j\]\.glyph\);\s*\}\s*\}/g;

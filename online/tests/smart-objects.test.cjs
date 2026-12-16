@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const code=fs.readFileSync(path.join(__dirname,'..','smart-objects.js'),'utf8');
-const smart=vm.runInNewContext(code+'\nSmartObjects',{VectorModel:{},crypto,Blob,TextEncoder});
+const smart=vm.runInNewContext(code+'\nSmartObjects',{VectorModel:{drawables:page=>page},crypto,Blob,TextEncoder});
 
 test('embedded sources are shared and only referenced data is packaged',async()=>{
   const original=new Uint8Array([56,66,80,83,0,2,0,255]);
@@ -35,4 +35,24 @@ test('legacy projects pass through and multi-artboard placement offsets include 
   const quad=[1,2,11,3,10,7,0,6],layer={placedLayer:{transform:quad,nonAffineTransform:quad}};
   smart.offset(layer,80,-10);
   for(const points of Object.values(layer.placedLayer))assert.deepEqual([...points],[81,-8,91,-7,90,-3,80,-4]);
+});
+
+test('recovery requires a unique matching source and preserves the edited transform',()=>{
+  const image=(id,href)=>({
+    localName:'image',matches:()=>!!id,querySelector:()=>null,
+    dataset:{kind:'image',name:'标题',smartId:id,smartPlacement:id?'source transform':undefined},
+    getAttribute:key=>key==='href'?href:'100'
+  });
+  const target=image(null,'original'),pages=[];
+  target.getAttribute=k=>k==='transform'?'translate(25 0)':k==='href'?'original':'100';
+  const input=[[image('one','different')]];
+  input.smartSources=new Map([['one',{}],['two',{}]]);
+  assert.throws(()=>smart.reconnect(pages,target,input),/唯一匹配/);
+  input[0].push(image('one','original'),image('two','original'));
+  assert.throws(()=>smart.reconnect(pages,target,input),/唯一匹配/);
+  input[0].pop();
+  smart.reconnect(pages,target,input);
+  assert.equal(target.dataset.smartId,'one');
+  assert.equal(pages.smartSources.size,1);
+  assert.equal(target.getAttribute('transform'),'translate(25 0)');
 });
