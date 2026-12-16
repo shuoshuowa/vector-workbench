@@ -99,22 +99,54 @@
   }
   foldPages(boardPreference('vq-fold-pages','0')==='1');
   fold.onclick=()=>{foldPages(!pages.classList.contains('folded'));saveBoardPreference('vq-fold-pages',pages.classList.contains('folded')?'1':'0');};
-  const focus=button('focusBoard','收起两侧面板 (Tab)','focus');
+  // A preview is an implementation detail. The canvas handles pointing and shortcuts.
+  for(const previewImage of [$('art'),$('miniArt')]){
+    previewImage.inert=true;
+    previewImage.style.pointerEvents='none';
+  }
+  const surface=$('surface');
+  surface.tabIndex=-1;
+  surface.setAttribute('role','group');
+  surface.setAttribute('aria-label','画布');
+  const editTarget='input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
+  surface.addEventListener('pointerdown',event=>{
+    if(doc()&&!working&&event.button===0&&!event.target.closest(editTarget)&&!event.target.closest('button,a')){
+      surface.focus({preventScroll:true});
+    }
+  },true);
+  const focus=button('focusBoard','收起两侧面板 (Tab 或 \\)','focus');
+  focus.setAttribute('aria-keyshortcuts','Tab \\');
   focus.className='icon';document.querySelector('.zoom').after(focus);
   function focusBoard(on){
     body.classList.toggle('canvas-focus',on);focus.setAttribute('aria-pressed',String(on));
-    focus.title=on?'显示两侧面板 (Tab)':'收起两侧面板 (Tab)';focus.setAttribute('aria-label',focus.title);
+    focus.title=(on?'显示':'收起')+'两侧面板 (Tab 或 \\)';focus.setAttribute('aria-label',focus.title);
     if(doc())view();
   }
-  focus.onclick=()=>focusBoard(!body.classList.contains('canvas-focus'));
-  // Inside inputs and dialogs Tab always retains its native navigation behavior.
-  document.addEventListener('keydown',e=>{
-    if(e.defaultPrevented||working||e.isComposing||!doc()||document.querySelector('dialog[open]'))return;
-    if(e.key!=='Tab'||small()||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||body.classList.contains('board-overview'))return;
-    if(e.target!==body&&e.target!==focus&&!e.target.closest('#surface'))return;
-    if(e.target===focus&&!body.classList.contains('canvas-focus'))return;
-    e.preventDefault();focusBoard(!body.classList.contains('canvas-focus'));
+  function togglePanels(){
+    focusBoard(!body.classList.contains('canvas-focus'));
+    surface.focus({preventScroll:true});
+  }
+  focus.onclick=togglePanels;
+  // Clicking a drawing tool should return control to the artwork. Keep keyboard
+  // navigation between buttons available when activating them with Enter/Space.
+  document.addEventListener('click',event=>{
+    if(!event.detail||!doc()||working||body.classList.contains('board-overview'))return;
+    if(event.target.closest('#dock button,.workbar .zoom button,#rulerToggle,#snapToggle')&&
+       !document.activeElement.closest(editTarget)&&!document.querySelector('dialog[open]')){
+      surface.focus({preventScroll:true});
+    }
   });
+  window.addEventListener('keydown',event=>{
+    const tab=event.key==='Tab';
+    if(!tab&&event.key!=='\\'&&event.code!=='Backslash')return;
+    if(event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.isComposing)return;
+    if(!doc()||small()||working||body.classList.contains('board-overview')||window.BoardSampler?.active)return;
+    if(document.querySelector('dialog[open]')||event.target.closest?.(editTarget))return;
+    if(tab&&event.target!==body&&event.target!==surface&&event.target!==viewport)return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if(!event.repeat&&!drag&&!pan&&!touchNav)togglePanels();
+  },true);
   for(const [id,icon] of [['artboardQuick','board'],['marqueeMode','marquee']]){
     const el=$(id);el.setAttribute('aria-label',el.textContent);el.innerHTML=svg(icon)+'<span>'+el.textContent+'</span>';
   }
@@ -130,7 +162,7 @@
     if(!working){document.activeElement?.blur();save.click();}
   },true);
   const keyInfo=document.createElement('p');
-  keyInfo.innerHTML='Ctrl+Shift+S　保存全部画板为工作台工程<br>Tab　收起或展开两侧面板（画布上）';
+  keyInfo.innerHTML='Ctrl+Shift+S　保存全部画板为工作台工程<br>Tab 或 \\　收起或展开两侧面板（画布上）';
   $('keysDialog').querySelector('form').before(keyInfo);
   const top=document.createElement('button');top.type='button';top.textContent='常用';top.id='jumpContent';
   $('propJump').prepend(top);
