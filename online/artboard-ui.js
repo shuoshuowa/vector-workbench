@@ -53,7 +53,7 @@
   }
   function box(el,b){Object.assign(el.style,{left:b.x+'px',top:b.y+'px',width:b.w+'px',height:b.h+'px'});}
   function sync(force=false){
-    unitPicker.value=currentBoardUnit();toggle.disabled=quick.disabled=!doc();if(!doc()){if(active)close();return;}if(!active||(!force&&revision===state.version))return;
+    unitPicker.value=currentBoardUnit();toggle.disabled=quick.disabled=!doc()||!!state.smartContext;if(!doc()){if(active)close();return;}if(!active||(!force&&revision===state.version))return;
     revision=state.version;index=doc().page;items=VectorBrowser.artboards();observer?.disconnect();
     const tokens=new Set(items.map(b=>b.token));for(const [k,url] of urls)if(!tokens.has(k)){URL.revokeObjectURL(url);urls.delete(k);}
     plane.replaceChildren();observer=new IntersectionObserver(entries=>{for(const ent of entries){if(!ent.isIntersecting)continue;const el=ent.target,b=items[+el.dataset.index];if(!b||!el.isConnected)continue;
@@ -63,7 +63,7 @@
     boardList.lastChild.replaceChildren(...items.map(b=>{const row=document.createElement('button');row.dataset.abRow=b.index;row.draggable=true;row.textContent=(b.index+1)+' · '+b.name;row.onclick=()=>select(b.index);return row;}));
     controls();placement();$('message').textContent='双击画板编辑内容';
   }
-  function open(){if(!doc()){boardDialog('blank');return;}if(!allowLeave())return;
+  function open(){if(state.smartContext)return;if(!doc()){boardDialog('blank');return;}if(!allowLeave())return;
     run('正在打开画板工具…',async()=>{if(layoutSteps.length)await commitLayout();active=true;inspector.querySelector('form').before(unitLabel);host.hidden=inspector.hidden=false;document.body.classList.add('board-overview');for(const b of [toggle,quick])b.setAttribute('aria-pressed','true');panel();sync(true);fit();field.focus();},'inline');}
   function mutate(a){return run('正在更新画板…',async()=>{await api('boards',{index,...a});sync(true);},'inline');}
   function select(i){index=i;controls();if(i!==doc().page)return run('正在选择画板…',()=>api('page',{page:i}),'inline');}

@@ -4,29 +4,89 @@ const M=VectorModel,F=VectorFormats,files=new Map();
 const svgCache=new WeakMap();
 let original=null,pages=[],idx=0,filename='',rev=0,serial=0,saved=0,stamp=0,preview='',selected=[],items=[],snapshots=[],cursor=0,download='',remapped={};
 const current=()=>pages[idx],mapId=k=>remapped[k]||k;
+const parents=[];
 const previewIds=new WeakMap();let nextPreviewId=0;
 function boardList(){return Artboards.list(pages).map(b=>{const p=pages[b.index];if(!previewIds.has(p))previewIds.set(p,++nextPreviewId);return {...b,ppi:+p.dataset.psdResolution||96,token:previewIds.get(p)};});}
-const snapshot=()=>({boards:Artboards.list(pages).map((b,i)=>({...b,edited:pages[i].dataset.layoutEdited==='1'})),pages:pages.map(p=>{if(!svgCache.has(p))svgCache.set(p,M.xml(p));return svgCache.get(p);}),idx,filename,stamp});
-function restore(s){pages=s.pages.map(M.parse);s.boards?.forEach((b,i)=>{if(pages[i]){Artboards.set(pages[i],b);if(b.edited)pages[i].dataset.layoutEdited='1';else delete pages[i].dataset.layoutEdited;}});Artboards.initialize(pages);idx=s.idx;filename=s.filename;stamp=s.stamp;M.resumeSerial(pages);selected=[];}
+const snapshot=()=>({smartSources:pages.smartSources,boards:Artboards.list(pages).map((b,i)=>({...b,edited:pages[i].dataset.layoutEdited==='1'})),pages:pages.map(p=>{if(!svgCache.has(p))svgCache.set(p,M.xml(p));return svgCache.get(p);}),idx,filename,stamp});
+function unpackSnapshot(s){
+  const roots=s.pages.map(M.parse);
+  roots.smartSources=s.smartSources;
+  s.boards?.forEach((b,i)=>{
+    if(!roots[i])return;
+    Artboards.set(roots[i],b);
+    if(b.edited)roots[i].dataset.layoutEdited='1';else delete roots[i].dataset.layoutEdited;
+  });
+  Artboards.initialize(roots);M.resumeSerial(roots);return roots;
+}
+function restore(s){pages=unpackSnapshot(s);idx=s.idx;filename=s.filename;stamp=s.stamp;selected=[];}
 function history(){snapshots.splice(cursor+1);snapshots.push(snapshot());while(snapshots.length>2&&(snapshots.length>12||snapshots.length*snapshots.at(-1).pages.reduce((n,s)=>n+s.length,0)>100*1024*1024))snapshots.shift();cursor=snapshots.length-1;}
-function state(){const root=current(),bounds=root&&Artboards.viewBox(root);return {app:'vector-browser',psd:true,realtimeBatch:true,cloneBatch:true,layoutBatch:true,historyCache:true,svgScene:true,drawingTools:1,sample:"折序 F/01 · 两页说明书",version:rev,
+function state(){const root=current(),bounds=root&&Artboards.viewBox(root);
+ const parent=parents.at(-1);
+ const smartContext=parent?{
+   parent:parent.snap.filename,depth:parents.length,instances:parent.instances,changed:stamp!==parent.entered,
+   unsavedParent:parents.some(entry=>entry.snap.stamp!==entry.saved)
+ }:null;
+ return {app:'vector-browser',smartContext,psd:true,realtimeBatch:true,cloneBatch:true,layoutBatch:true,historyCache:true,svgScene:true,drawingTools:1,sample:"折序 F/01 · 两页说明书",version:rev,
   document:root?{name:filename,unit:root.dataset.boardUnit||'mm',ppi:+root.dataset.psdResolution||96,effects:root.dataset.effects==='1',page:idx,pages:pages.length,width:bounds.width,height:bounds.height,items:structuredClone(items),selected:selected.length===1?selected[0]:null,selection:selected.slice(),preview,canUndo:cursor>0,canRedo:cursor<snapshots.length-1,edited:stamp!==saved,remapped:{...remapped}}:null};}
-function render(){const prev=preview;preview='';if(current()){VectorEffects.refresh(current());VectorStroke.refresh(current());items=M.measure(current());const svg=M.xml(current());preview=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));}else items=[];
+function render(){const prev=preview;preview='';if(current()){VectorEffects.refresh(current());VectorStroke.refresh(current());items=M.measure(current(),pages.smartSources);const svg=M.xml(current());preview=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));}else items=[];
   if(prev)setTimeout(()=>URL.revokeObjectURL(prev),30000);}
 let workspaceId=sessionStorage.getItem('vq-browser-project');if(!workspaceId){workspaceId=crypto.randomUUID();sessionStorage.setItem('vq-browser-project',workspaceId);}
 const database=new Promise(resolve=>{try{const r=indexedDB.open('vq-browser-workbench',1);r.onupgradeneeded=()=>r.result.createObjectStore('tabs');r.onsuccess=()=>resolve(r.result);r.onerror=()=>resolve(null);}catch{resolve(null);}});
-async function persist(){const db=await database;if(!db)return;try{const t=db.transaction('tabs','readwrite'),st=t.objectStore('tabs');if(current())st.put({snap:snapshots[cursor],idx,rev,saved,original},workspaceId);else st.delete(workspaceId);}catch{}}
+async function persist(){
+  const db=await database;if(!db)return;
+  try{
+    const st=db.transaction('tabs','readwrite').objectStore('tabs');
+    const stack=parents.map(({snap,original,saved,id,sourceId,entered,instances})=>({snap,original,saved,id,sourceId,entered,instances}));
+    if(current())st.put({snap:snapshots[cursor],idx,rev,saved,original,stack,serial},workspaceId);
+    else st.delete(workspaceId);
+  }catch{}
+}
 const ready=(async()=>{const db=await database;if(!db)return;const r=db.transaction('tabs').objectStore('tabs').get(workspaceId);const rec=await new Promise(ok=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>ok(null);});
-  if(rec?.snap){restore(rec.snap);for(const p of pages)await VectorFonts.hydrate(p);original=rec.original;idx=rec.idx;rev=rec.rev;serial=stamp;saved=rec.saved;let pending=null;try{pending=JSON.parse(sessionStorage.getItem('vq-layout-draft')||'null');}catch{}
+  if(rec?.snap){restore(rec.snap);parents.push(...(rec.stack||[]));for(const p of pages)await VectorFonts.hydrate(p);original=rec.original;idx=rec.idx;rev=rec.rev;serial=rec.serial??stamp;saved=rec.saved;let pending=null;try{pending=JSON.parse(sessionStorage.getItem('vq-layout-draft')||'null');}catch{}
     const touched=new Set((pending?.version===rev?pending.steps:[])?.flat().flatMap(m=>[m.id,m.source])||[]);
     let changed=false;pages.forEach((root,i)=>{if(VectorParagraphs.prepare(root,i===idx?touched:undefined))changed=true;});
     snapshots=[changed?snapshot():rec.snap];if(changed)persist();render();}})();
 function shiftUnique(e){const c=M.clone(e);e.after(c);return c;}
+async function editSmart(id){
+  const info=SmartObjects.describe(row(id),pages.smartSources);
+  if(!info?.id||info.missing)throw Error('找不到嵌入源文件，请从原始 PSD 重新打开。');
+  const source=pages.smartSources.get(info.id);
+  const instances=SmartObjects.placements(pages,info.id).length;
+  const child=await SmartObjects.open(source);
+  Artboards.initialize(child);
+  const entered=++serial;
+  parents.push({snap:snapshot(),roots:pages,snapshots,cursor,saved,original,id,sourceId:info.id,instances,entered});
+  pages=child;idx=0;filename=source.name;original=null;
+  stamp=saved=entered;selected=[];remapped={};snapshots=[];cursor=0;history();
+}
+async function leaveSmart(apply){
+  const parent=parents.at(-1);
+  if(!parent)throw Error('已经位于主文档。');
+  const changed=apply&&stamp!==parent.entered;
+  const roots=parent.roots||unpackSnapshot(parent.snap);
+  if(!parent.roots)for(const p of roots)await VectorFonts.hydrate(p);
+  // Prepare all placements before committing, so failures leave the nested document open.
+  const next=changed?await SmartObjects.apply(roots,parent.sourceId,pages):roots;
+  parents.pop();
+  pages=next;idx=parent.snap.idx;filename=parent.snap.filename;original=parent.original;
+  saved=parent.saved;stamp=parent.snap.stamp;selected=[parent.id];remapped={};
+  snapshots=parent.snapshots||[parent.snap];cursor=parent.cursor??0;
+  if(changed){snapshots[cursor]=parent.snap;stamp=++serial;history();}
+}
 function row(k){const e=M.find(current(),mapId(k));if(!e)throw Error('对象已发生变化，请重新选择。');return e;}
 function paintTarget(e){if(e.dataset.kind==='mask')return M.clipRect(current(),e)||e;return e;}
 async function action(a){
   const p=current(),v=p.viewBox.baseVal;M.mount(p);let e=a.id?row(a.id):null;
+  if(parents.length&&['pageAdd','pageCopy','pageDelete'].includes(a.kind))throw Error('智能对象内容使用单个画板。');
   switch(a.kind){
+    case 'smartReplace':{
+      const f=files.get(a.asset),info=SmartObjects.describe(e,pages.smartSources);
+      if(!f||!info?.id)throw Error('请重新选择智能对象和替换文件。');
+      const content=await F.open(f,true);
+      if(content.length!==1)throw Error('请选择单画板文件替换内容。');
+      pages=await SmartObjects.apply(pages,info.id,content,f.name);
+      break;
+    }
     case 'shape':case 'rectangle':e=M.newShape(a);p.append(e);break;
     case 'layerState':{
       if(a.field==='lock'){
@@ -67,6 +127,7 @@ async function action(a){
       const f=files.get(a.asset);if(!f)throw Error('请重新选取源文件。');
       if(/^image\/(png|jpeg)/.test(f.type))return action({kind:'addPicture',asset:a.asset});
       const roots=await F.open(f),src=roots[(a.sheet||1)-1];if(!src)throw Error('源文件没有该页。');e=M.mark(M.make('g'),'group',f.name);
+      if(roots.smartSources?.size)pages.smartSources=new Map([...(pages.smartSources||[]),...roots.smartSources]);
       const tree=M.clone(src);for(const n of tree.querySelectorAll('[data-vq]'))n.removeAttribute('data-vq');
       e.append(...tree.childNodes);p.append(e);const b=M.box(p,e),s=Math.min(1,v.width*.8/b.w,v.height*.8/b.h);M.geom(p,e,{x:(v.width-b.w*s)/2,y:(v.height-b.h*s)/2,w:b.w*s,h:b.h*s});break;}
     case 'addPicture':case 'picture':{const f=files.get(a.asset);if(!f)throw Error('请重新选取图片');const data=await F.dataURL(f),im=await F.image(data),ratio=Math.min(v.width*.65/im.width,v.height*.65/im.height,25.4/96),w=im.width*ratio,h=im.height*ratio;
@@ -93,6 +154,12 @@ async function request(route,opts={}){
  if(cmd==='fonts')return F.fonts();
  if(cmd==='upload'){const asset=crypto.randomUUID();files.set(asset,opts.body);return {asset};}
  const a=JSON.parse(opts.body||'{}');if(a.version!==rev)throw Error('画板已更新，请重试。');
+ if(cmd==='smartOpen'||cmd==='smartReturn'){
+   if(cmd==='smartOpen')await editSmart(a.action.id);
+   else await leaveSmart(a.apply);
+   files.clear();rev++;render();persist();return state();
+ }
+ if(parents.length&&['open','close','blank','boards'].includes(cmd))throw Error('请先应用或取消智能对象的修改。');
  if(cmd==='export'){const delivery=a.range?await VectorDelivery.output(pages,idx,filename,{...a,original}):null;const result=delivery?delivery.blob:await F.output(pages,idx,a.format,original);if(download)URL.revokeObjectURL(download);download=URL.createObjectURL(result);const complete=!a.range||a.range==='all'||(a.range==='current'&&pages.length===1);
    if(complete&&(a.format==='vqproj'||a.format==='pdf'&&!pages.some(page=>page.querySelector('[data-vq-hidden]'))))saved=stamp;
    rev++;persist();const multi=['pdf','psd-all','ai-kit'].includes(a.format),ext=({'psd-all':'psd','ai-kit':'zip'})[a.format]||a.format;const filenameOut=filename.replace(/\.[^.]+$/,'')+'-编辑版'+(multi?'':'-第'+(idx+1)+'页')+'.'+ext;return {...state(),download,downloadName:delivery?.name||filenameOut};}
@@ -127,5 +194,5 @@ async function request(route,opts={}){
  if(['open','blank','close'].includes(cmd))VectorFonts.retain(pages);
  rev++;render();persist();return state();
 }
-window.VectorBrowser={request,artboards:boardList,artPreview:i=>new Blob([svgCache.get(pages[i])||M.xml(pages[i])],{type:'image/svg+xml'}),scene:()=>M.scene(current()),sourceHits:(...point)=>M.sourceHits(current(),...point)};
+window.VectorBrowser={request,smartCount:id=>SmartObjects.placements(pages,id).length,artboards:boardList,artPreview:i=>new Blob([svgCache.get(pages[i])||M.xml(pages[i])],{type:'image/svg+xml'}),scene:()=>M.scene(current()),sourceHits:(...point)=>M.sourceHits(current(),...point)};
 })();

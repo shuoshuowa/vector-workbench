@@ -80,7 +80,7 @@
 
   const rename=document.createElement('dialog');rename.id='renameDialog';rename.innerHTML='<form><h2>重命名画板</h2><label>画板名称<input id="renameValue" maxlength="128" required autocomplete="off"></label><div class="end-actions"><button type="button">取消</button><button id="saveBoardName" type="submit" class="primary">保存名称</button></div></form>';document.body.append(rename);
   let index=0;const button=document.createElement('button');button.id='renameBoard';button.textContent='重命名';button.title='重命名当前画板 (F2)';$('pageSize').after(button);
-  function showName(i){const board=VectorBrowser.artboards()[i];if(!board||working||rename.open||!allowLeave())return;index=i;$('renameValue').setCustomValidity('');$('renameValue').value=board.name;rename.showModal();$('renameValue').select();}
+  function showName(i){if(state.smartContext)return;const board=VectorBrowser.artboards()[i];if(!board||working||rename.open||!allowLeave())return;index=i;$('renameValue').setCustomValidity('');$('renameValue').value=board.name;rename.showModal();$('renameValue').select();}
   button.onclick=()=>showName(doc()?.page);rename.querySelector('[type=button]').onclick=()=>rename.close();
   rename.querySelector('form').onsubmit=e=>{e.preventDefault();const name=$('renameValue').value.trim();if(!name){$('renameValue').setCustomValidity('请输入画板名称');$('renameValue').reportValidity();return;}rename.close();
     if(name!==VectorBrowser.artboards()[index]?.name)run('正在重命名画板…',()=>api('boards',{op:'change',index,name}),'inline');};
@@ -88,5 +88,5 @@
   for(const box of [$('pages'),$('pageDock'),$('overviewList')])box?.addEventListener('contextmenu',e=>{const item=e.target.closest('[data-page],[data-index],[data-ab-row]');if(!item)return;e.preventDefault();showName(Number(item.dataset.page??item.dataset.index??item.dataset.abRow));});
   $('boardTitle').title='双击重命名画板';$('boardTitle').ondblclick=()=>showName(doc()?.page);
   document.addEventListener('keydown',e=>{if(e.key==='F2'&&!e.isComposing&&!e.target.closest('input,textarea,select,[contenteditable=true]')&&!document.querySelector('dialog[open]')){e.preventDefault();showName(doc()?.page);}},true);
-  window.DeliveryUI={saveProject:()=>deliver('vqproj','all'),update(){button.disabled=!doc();const d=doc();if(d)$('boardTitle').textContent=VectorBrowser.artboards()[d.page]?.name||'画板';}};window.DeliveryUI.update();
+  window.DeliveryUI={saveProject:()=>state.smartContext?window.SmartEditor.apply():deliver('vqproj','all'),update(){button.disabled=!doc();const d=doc();if(d)$('boardTitle').textContent=VectorBrowser.artboards()[d.page]?.name||'画板';}};window.DeliveryUI.update();
 })();

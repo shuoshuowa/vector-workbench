@@ -9,7 +9,7 @@ function fixture(){
   const pages=['封面','目录','封底'].map(name=>({name,querySelector:()=>null}));
   const context={
     Artboards:{list:items=>items},
-    VectorModel:{xml:page=>page.name},
+    VectorModel:{xml:page=>page.name},SmartObjects:{pack:doc=>doc},
     VectorFormats:{output:(items,active,format)=>({items,active,format})},
     Blob,Response,CompressionStream
   };

@@ -12,6 +12,8 @@ Open the sample, switch to page two and double-click the heading. Type on the ar
 
 Lock or hide objects from the layer list. Use **Save project** or `Ctrl+Shift+S` to keep all artboards and hidden objects in a local `.vqproj` file. To deliver a subset, select the required artboards in the export dialog. Image ZIPs keep the original page numbers. Delivery formats omit hidden objects.
 
+Double-click an embedded Photoshop Smart Object to edit its contents. Apply changes to update shared instances across artboards, or cancel to return. Save as a project or PSD to keep supported Smart Objects editable. Edited contents are embedded as layered PSB files. Perspective warps and multi-artboard embedded documents have limited support.
+
 ## Windows desktop app
 
 Extract the entire portable ZIP, then launch **VectorWorkbench.exe** on Windows 10 or 11 x64. The editor runs offline using Microsoft Edge WebView2 Runtime. Fonts, format libraries and the example PDF are included. Export opens a native Save As dialog. To rebuild, run `pwsh -File windows/package.ps1` on Windows with Node.js 22+ and PowerShell 7.

@@ -102,12 +102,13 @@ async function run(label,fn,deferBusy=false){
   finally{clearTimeout(busyTimer);working=false;$('busy').hidden=true;document.querySelector('main').inert=false;document.querySelector('header').inert=false;}
 }
 async function api(command,data={}){
+  if(command==='smartReturn'&&!data.apply)clearDrafts();
   if(layoutSteps.length){
     const mapped=await commitLayout();if(data.action&&mapped){const a=data.action;for(const k of ['id','source'])if(a[k])a[k]=mapped.get(a[k])||a[k];if(a.ids)a.ids=a.ids.map(id=>mapped.get(id)||id);}
   }
   else if(layoutBase)clearDrafts();
   const oldIds=pickedIds(),oldPreview=doc()?.preview,result=await request('/api/'+command,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:state.version,...data})});
-  if(['open','close','blank'].includes(command))resetContext();
+  if(['open','close','blank','smartOpen','smartReturn'].includes(command))resetContext();
   if(command==='page'){zoom=null;expanded.clear();}
   if(['act','undo','redo'].includes(command))thumbs.clear();
   state=result;assignSelection(['export','boardUnit'].includes(command)?oldIds:(result.document?.selection||(result.document?.selected?[result.document.selected]:[])));photoTarget=null;
@@ -141,6 +142,11 @@ function list(){
     tile.className='tile';tile.innerHTML=svg(o.type);
     if(['image','mask','group'].includes(o.type)&&o.hit.w>0&&o.hit.h>0){const k=24/Math.min(o.hit.w,o.hit.h);tile.innerHTML='';tile.style.backgroundImage='url("'+d.preview+'")';tile.style.backgroundSize=(d.width*k)+'px '+(d.height*k)+'px';tile.style.backgroundPosition=(12-(o.hit.x+o.hit.w/2)*k)+'px '+(12-(o.hit.y+o.hit.h/2)*k)+'px';}
     else if(['shape','rect'].includes(o.type)&&o.fill){tile.innerHTML='';tile.classList.add('ink');tile.style.setProperty('--swatch',o.fill);}
+    if(o.smart){
+      tile.classList.add('smart-tile');tile.title='智能对象';
+      tile.insertAdjacentHTML('beforeend',svg('copy'));
+      b.ondblclick=()=>window.SmartEditor?.open(o);
+    }
     b.className='object';b.dataset.id=o.id;b.disabled=o.locked;b.title=o.name;b.setAttribute('aria-pressed',String(pickedIds().includes(o.id)));name.textContent=o.name;b.append(tile,name);b.onclick=e=>pick(o,true,state.drawingTools&&(additive||e.shiftKey||e.ctrlKey||e.metaKey));row.append(b);window.VectorLayerTools?.appendControls(row,o);frag.append(row);
     if(kids&&expanded.has(o.id))for(const child of kids)append(child,depth+1);
   }
@@ -215,6 +221,7 @@ function props(){
   if(o.stroke){$('strokeOn').checked=o.stroke.enabled;$('strokeWidth').value=o.stroke.width||1;$('strokeColor').value=o.stroke.color||'#242735';}
   $('maskBox').hidden=!o.canImage&&o.type!=='mask';$('picture').hidden=$('choosePhoto').hidden=!o.canImage;
   $('cropBox').hidden=o.type!=='mask';document.querySelector('.crop-tools').hidden=$('cropBox').querySelector('.subhead').hidden=!o.canCrop;
+  window.SmartEditor?.inspect(o);
   $('picture').textContent=o.type==='rect'?'放入图片并创建蒙版':'替换图片';$('choosePhoto').disabled=!doc().items.some(i=>i.id!==o.id&&!i.locked&&!i.hidden&&(i.type==='image'||i.canCrop));dirtyUI();
   for(const b of document.querySelectorAll('[data-order]'))b.disabled=(['up','front'].includes(b.dataset.order)?o.canForward:o.canBackward)===false;
 }
@@ -284,6 +291,7 @@ function act(kind,args={}){
 }
 async function openFile(f){
   if(!f||working)return;
+  if(state.smartContext){error('请先应用或取消智能对象的修改，再打开其他文件。');return;}
   if(!/\.(ai|eps|pdf|psd)$/i.test(f.name)){error('请选择 AI、EPS、PDF 或 PSD 文件。');return;}
   if(/\.psd$/i.test(f.name)&&!state.psd){error('请从新版启动器打开 PSD 工作台。');return;}if(!canReplace())return;await run('正在本机打开设计稿…',async()=>api('open',{asset:await upload(f)}));
 }

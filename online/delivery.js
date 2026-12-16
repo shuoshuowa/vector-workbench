@@ -39,9 +39,11 @@ const VectorDelivery=(()=>{
     return new Response(json.stream().pipeThrough(new CompressionStream('gzip'))).blob();
   }
   async function openProject(file,parse){
-    const j=await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).json();
+    const {project,sources}=await SmartObjects.unpack(file);
+    const j=await new Response(project.stream().pipeThrough(new DecompressionStream('gzip'))).json();
     if(j.format!=='vector-workbench'||j.version!==1||!Array.isArray(j.pages)||!j.pages.length||!j.pages.every(s=>typeof s==='string'))throw Error('无法识别这份工作台工程。');
     const pages=j.pages.map(s=>parse(s,true));M.resumeSerial(pages);for(const page of pages){await VectorFonts.hydrate(page);VectorParagraphs.prepare(page);}
+    pages.smartSources=sources;
     pages.active=Number.isInteger(j.active)&&j.active>=0&&j.active<pages.length?j.active:0;return pages;
   }
   function dimensions(page,factor){const vb=Artboards.viewBox(page),ppi=+page.dataset.psdResolution||96;return [vb.width,vb.height].map(n=>Math.max(1,Math.round(n*ppi/25.4*factor)));}
@@ -75,7 +77,10 @@ const VectorDelivery=(()=>{
     const labels=Artboards.list(pages),stem=safeName(filename.replace(/\.[^.]+$/,''));
     const name=single?safeName(selected[0].dataset.boardName):all?stem:selected.length===1?safeName(labels[order[0]].name):stem+'-选定画板';
     const factor=Number(request.factor||1);if(![1,2,3].includes(factor))throw Error('图片倍率无效。');
-    if(fmt==='vqproj')return {blob:await project(selected,active),name:name+'.vqproj'};
+    if(fmt==='vqproj'){
+      const doc=await project(selected,active);
+      return {blob:SmartObjects.pack(doc,selected,pages.smartSources),name:name+'.vqproj'};
+    }
     const batch=images.has(fmt)&&selected.length>1;
     if(images.has(fmt)){
       if(!batch)return {blob:await raster(selected[0],fmt,factor,VectorFormats.canvasOf),name:name+'.'+fmt};
@@ -91,7 +96,7 @@ const VectorDelivery=(()=>{
     }
     if(['svg','eps'].includes(fmt)&&selected.length>1)throw Error('此格式一次导出一个画板。');
     const code=fmt==='psd'&&selected.length>1?'psd-all':fmt;
-    const blob=await VectorFormats.output(selected,active,code,single?null:request.original);
+    const blob=await VectorFormats.output(selected,active,code,single?null:request.original,pages.smartSources);
     return {blob,name:name+'-编辑版.'+(fmt==='ai-kit'?'zip':fmt)};
   }
   return {output,openProject};

@@ -48,7 +48,11 @@ function svgPage(s,project=false){
   if(!(w>0&&h>0))throw Error('SVG 画板尺寸无效。');
   const declared=page.getAttribute('width')?.match(/(mm|cm|in|pt|px)$/)?.[1];const root=M.board(w,h,declared||'px'),g=M.make('g',{transform:'scale('+(w/(vb.width||w*96/25.4))+' '+(h/(vb.height||h*96/25.4))+') translate('+(-vb.x)+' '+(-vb.y)+')'});g.append(...page.childNodes);root.append(g);return VectorShapeFills.importSvg(M.classify(root));
 }
-async function psdPage(bytes){await lib('psd');const psd=agPsd.readPsd(bytes,{skipLinkedFilesData:true,skipThumbnail:true,onTextLayout:TypeSpacing.captureLayout}),resolution=psd.imageResources?.resolutionInfo?.horizontalResolution||72,mm=25.4/resolution;
+async function psdPage(bytes,embedded){
+  await lib('psd');
+  const psd=agPsd.readPsd(bytes,{skipThumbnail:true,onTextLayout:TypeSpacing.captureLayout});
+  const smart=SmartObjects.importer(psd.linkedFiles);
+  const resolution=psd.imageResources?.resolutionInfo?.horizontalResolution||72,mm=25.4/resolution;
   const preferred=boardPreference('vq-board-unit','px'),unit=validBoardUnit(preferred)?preferred:'px',ns='https://vector.zhangshuo.work/ns/artboards/1.0/';let ox=0,oy=0;
   if(psd.imageResources?.xmpMetadata){const xml=new DOMParser().parseFromString(psd.imageResources.xmpMetadata,'application/xml'),tag=xml.getElementsByTagNameNS('http://www.w3.org/1999/02/22-rdf-syntax-ns#','Description')[0];if(tag?.hasAttributeNS(ns,'originX')){const x=Number(tag.getAttributeNS(ns,'originX')),y=Number(tag.getAttributeNS(ns,'originY'));if(Number.isFinite(x)&&Number.isFinite(y)){ox=x;oy=y;}}}
   function layers(list,par){
@@ -56,9 +60,9 @@ async function psdPage(bytes){await lib('psd');const psd=agPsd.readPsd(bytes,{sk
     for(let i=0;i<(list?.length||0);){
       const base=list[i++],start=i;
       while(i<list.length&&list[i].clipping)i++;
-      if(base.hidden||base.clipping)continue;
+      if((!embedded&&base.hidden)||base.clipping)continue;
       const el=layerNode(base);if(!el)continue;
-      const members=list.slice(start,i).filter(l=>!l.hidden).map(layerNode).filter(Boolean);
+      const members=list.slice(start,i).filter(l=>embedded||!l.hidden).map(layerNode).filter(Boolean);
       if(!members.length){par.append(el);continue;}
       const stack=M.make('g',{'data-psd-clip-stack':'1'}),defs=M.make('defs');
       if(!el.dataset.vq)M.mark(el,'group',base.name);
@@ -115,7 +119,12 @@ async function psdPage(bytes){await lib('psd');const psd=agPsd.readPsd(bytes,{sk
         VectorParagraphs.store(el,{x:x-frameWidth*VectorParagraphs.fraction(align),y,width:frameWidth,leading,advance,spacing,align,runs:type.runs,layout:type.layout,point:true});
       }
     }else if(l.canvas){el=M.mark(M.make('image',{x:l.left||0,y:l.top||0,width:l.canvas.width,height:l.canvas.height,href:l.canvas.toDataURL()}),'image',l.name);}
+    if(el?.localName==='image'&&l.placedLayer)smart.attach(l,el);
     if(el){if(l.opacity!=null)el.setAttribute('opacity',l.opacity);const fx=VectorEffects.fromPsd(l,mm);if(fx?.gradient&&el.localName==='image')el=VectorEffects.rasterGradient(el,l.fillOpacity??1);const border=l.effects?.stroke?.find(s=>s.enabled!==false&&s.fillType==='color');if(border&&(el.localName==='text'||el.dataset.kind==='image')){if(el.dataset.kind==='image')el=VectorStroke.wrapBitmap(el);const c=border.color||{};const m=el.transform.baseVal.consolidate()?.matrix,scale=m?Math.hypot(m.c,m.d)||1:1;const ink='#'+[c.r,c.g,c.b].map(v=>Math.round(v||0).toString(16).padStart(2,'0')).join('');VectorStroke.store(el,border.position||'center',ink,(border.size?.value??1)/scale);}if(fx&&el.dataset.vq){el.dataset.vqFx=JSON.stringify({...VectorEffects.read(el),...fx});el.dataset.solidFill=el.dataset.solidFill||el.getAttribute('fill')||'#000000';}}
+    if(el&&embedded&&l.hidden){
+      if(!el.dataset.vq)M.mark(el,'group',l.name);
+      el.dataset.vqHidden='1';el.setAttribute('display','none');
+    }
     if(el&&l.protected?.composite&&l.protected?.position)el.dataset.vqLocked='1';
     return el;
   }
@@ -131,15 +140,15 @@ async function psdPage(bytes){await lib('psd');const psd=agPsd.readPsd(bytes,{sk
     else if(layer.children?.some(function contains(c){return !!c.artboard||c.children?.some(contains);} ))collect(layer.children);else extra.push(layer);}}
   collect(psd.children);art.reverse();
   const whole={left:0,top:0,right:psd.width,bottom:psd.height};
-  if(art.length){if(extra.some(layer=>!layer.hidden&&!layer.clipping))art.push(pageFor(extra,whole,'画板外图层'));return art;}
-  const p=pageFor(psd.children,whole);if(!M.drawables(p).length&&psd.canvas)p.lastElementChild.append(M.mark(M.make('image',{width:psd.width,height:psd.height,href:psd.canvas.toDataURL()}),'image'));return [p];
+  if(art.length){if(extra.some(layer=>!layer.hidden&&!layer.clipping))art.push(pageFor(extra,whole,'画板外图层'));art.smartSources=smart.sources;return art;}
+  const p=pageFor(psd.children,whole);if(!M.drawables(p).length&&psd.canvas)p.lastElementChild.append(M.mark(M.make('image',{width:psd.width,height:psd.height,href:psd.canvas.toDataURL()}),'image'));return Object.assign([p],{smartSources:smart.sources});
 }
-async function open(file){
+async function open(file,embedded=false){
   const ext=file.name.split('.').pop().toLowerCase();
   if(['png','jpg','jpeg'].includes(ext)){const url=await dataURL(new Blob([file],{type:ext==='png'?'image/png':'image/jpeg'})),pic=await image(url),w=pic.naturalWidth*25.4/96,h=pic.naturalHeight*25.4/96;
     const page=M.board(w,h,'px');page.dataset.boardName=file.name.replace(/\.[^.]+$/,'');page.append(M.mark(M.make('image',{x:0,y:0,width:w,height:h,href:url}),'image',file.name));return [page];}
   if(ext==='vqproj'){await lib('purify');return VectorDelivery.openProject(file,svgPage);}if(ext==='svg'){await lib('purify');const root=svgPage(await file.text());await VectorFonts.hydrate(root);return [root];}
-  const bytes=new Uint8Array(await file.arrayBuffer());if(ext==='psd')return psdPage(bytes);
+  const bytes=new Uint8Array(await file.arrayBuffer());if(ext==='psd'||ext==='psb')return psdPage(bytes,embedded);
   const signature=new TextDecoder().decode(bytes.subarray(0,1024));if(signature.includes('%PDF-'))return pdfPages(bytes,ext==='ai');
   if(ext==='eps'||signature.includes('%!PS'))return pdfPages(await postscript(bytes,'pdf'));
   throw Error('这份 AI 没有可读取的 PDF 或 PostScript 内容。请使用创建时勾选“创建 PDF 兼容文件”的 AI，或打开 PDF、EPS。');
@@ -187,9 +196,18 @@ async function pdfOut(pages,withProject=true,kitMarkers){
   }if(withProject){const sourceBytes=new TextEncoder().encode(JSON.stringify({version:1,pdfTextVersion:2,pages:pages.map(M.xml)}));doc.file(sourceBytes.buffer,{name:'vector-workbench.json',type:'application/json',description:'可编辑画板'});}doc.end();return done;
 }
 async function canvasOf(page,w,h){const url=URL.createObjectURL(new Blob([M.xml(page)],{type:'image/svg+xml'}));try{const img=await image(url),canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(img,0,0,w,h);return canvas;}finally{URL.revokeObjectURL(url);}}
-async function psdLayers(page,ppi){await lib('psd');M.mount(page);const vb=Artboards.viewBox(page),scale=ppi/25.4,w=Math.max(1,Math.round(vb.width*scale)),h=Math.max(1,Math.round(vb.height*scale));
+async function psdLayers(page,ppi,sources,preserveGroups=false){await lib('psd');M.mount(page);const vb=Artboards.viewBox(page),scale=ppi/25.4,w=Math.max(1,Math.round(vb.width*scale)),h=Math.max(1,Math.round(vb.height*scale));
   if(w*h>60e6||w>30000||h>30000)throw Error('该画板超出浏览器 PSD 导出的尺寸范围。');
   const children=[],items=M.drawables(page).filter(e=>!e.parentElement.closest('[data-vq]'));
+  const groups=new Map();
+  function outputGroup(node){
+    if(!preserveGroups||!node||node===page)return children;
+    if(groups.has(node))return groups.get(node);
+    const parent=outputGroup(node.parentElement);
+    if(!node.hasAttribute('data-layer'))return parent;
+    const group={name:node.dataset.layer,opened:true,children:[]};
+    parent.push(group);groups.set(node,group.children);return group.children;
+  }
   let lastStack=null;
   for(const e of items){
     const wrap=e.parentElement,clipped=wrap.hasAttribute('data-psd-clipped');
@@ -201,10 +219,15 @@ async function psdLayers(page,ppi){await lib('psd');M.mount(page);const vb=Artbo
       raw.parentElement.removeAttribute('mask');raw.closest('[data-psd-clip-stack]').removeAttribute('opacity');
     }
     for(const n of M.drawables(work))if(n.dataset.vq!==e.dataset.vq&&!n.closest('[data-vq="'+e.dataset.vq+'"]')&&!n.querySelector('[data-vq="'+e.dataset.vq+'"]'))n.remove();
+    const hidden=e.dataset.vqHidden==='1';
+    if(hidden)M.find(work,M.id(e)).removeAttribute('display');
     const vector=VectorShapeFills.exportRect(page,e,ppi),style=VectorEffects.psdStyle(e,work,ppi,!!vector);
     const canvas=await canvasOf(work,w,h),b=M.box(page,e),x=Math.max(0,Math.floor(b.x*scale)-3),y=Math.max(0,Math.floor(b.y*scale)-3),right=Math.min(w,Math.ceil((b.x+b.w)*scale)+3),bottom=Math.min(h,Math.ceil((b.y+b.h)*scale)+3);if(right<=x||bottom<=y)continue;
     const crop=document.createElement('canvas');crop.width=right-x;crop.height=bottom-y;crop.getContext('2d').drawImage(canvas,-x,-y);canvas.width=1;
     const layer={name:e.dataset.name||e.textContent.slice(0,35)||M.names[e.dataset.kind],left:x,top:y,canvas:crop,...style,...vector};
+    if(hidden)layer.hidden=true;
+    const placed=SmartObjects.placedLayer(page,e,scale,sources);
+    if(placed)layer.placedLayer=placed;
     if(e.dataset.vqLocked==='1')layer.protected={transparency:true,composite:true,position:true};
     if(e.dataset.kind==='text'){const s=getComputedStyle(e.querySelector('tspan')||e),matrix=M.world(page,e),size=parseFloat(s.fontSize)||12,pos=e.getNumberOfChars()?e.getStartPositionOfChar(0):new DOMPoint(0,0),pt=new DOMPoint(pos.x,pos.y).matrixTransform(matrix);
       const ink=e.dataset.solidFill||s.fill,hex=/^#([0-9a-f]{6})$/i.exec(ink),rgb=hex?[0,2,4].map(i=>parseInt(hex[1].slice(i,i+2),16)):(ink.match(/\d+/g)||[0,0,0]).map(Number);layer.text={text:e.dataset.text??e.textContent,transform:[matrix.a*scale,matrix.b*scale,matrix.c*scale,matrix.d*scale,pt.x*scale,pt.y*scale],style:{font:{name:e.dataset.originalFont||s.fontFamily.replace(/["']/g,'').split(',')[0]},fontSize:size,fillColor:{r:rgb[0],g:rgb[1],b:rgb[2]}}};}
@@ -222,26 +245,35 @@ async function psdLayers(page,ppi){await lib('psd');M.mount(page);const vb=Artbo
     if(!clipped&&stack?.hasAttribute('opacity')){
       layer.opacity=Number(stack.getAttribute('opacity'));
     }
-    children.push(layer);lastStack=clipped&&!nativeClip?null:stack;
+    outputGroup(e.parentElement).push(layer);lastStack=clipped&&!nativeClip?null:stack;
   }
   const canvas=await canvasOf(page,w,h);return {width:w,height:h,canvas,children,imageResources:{resolutionInfo:{horizontalResolution:ppi,verticalResolution:ppi,horizontalResolutionUnit:'PPI',verticalResolutionUnit:'PPI',widthUnit:'Inches',heightUnit:'Inches'}}};
 }
-async function psdOut(pages,all){
+async function embeddedPSD(pages){
+  const page=pages[0],ppi=+page.dataset.psdResolution||96;
+  const psd=await psdLayers(page,ppi,pages.smartSources,true);
+  await SmartObjects.linkFiles(psd,pages.smartSources);
+  const blob=new Blob([agPsd.writePsd(psd,{psb:true})]);
+  return {blob,canvas:psd.canvas,width:psd.width,height:psd.height,ppi};
+}
+async function psdOut(pages,all,sources){
   const ppi=Number(pages[0].dataset.psdResolution)||(pages[0].dataset.boardUnit==='px'?96:144),scale=ppi/25.4;
-  if(!all){const psd=await psdLayers(pages[0],ppi);return new Blob([agPsd.writePsd(psd)],{type:'image/vnd.adobe.photoshop'});}
+  if(!all){const psd=await psdLayers(pages[0],ppi,sources);await SmartObjects.linkFiles(psd,sources);return new Blob([agPsd.writePsd(psd)],{type:'image/vnd.adobe.photoshop'});}
   const layout=Artboards.list(pages),xs=layout.map(b=>Math.round(b.x*scale)),ys=layout.map(b=>Math.round(b.y*scale)),ox=Math.min(...xs),oy=Math.min(...ys);
   const w=Math.max(...layout.map((b,i)=>xs[i]-ox+Math.max(1,Math.round(b.w*scale)))),h=Math.max(...layout.map((b,i)=>ys[i]-oy+Math.max(1,Math.round(b.h*scale))));
   if(w*h>60e6||w>30000||h>30000)throw Error('画板总范围超出 PSD 浏览器导出上限，请先自动排列缩小间隔。');
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d'),groups=[];let imageResources;
   for(let i=pages.length-1;i>=0;i--){const page=pages[i];
-    const d=await psdLayers(page,ppi),x=xs[i]-ox,y=ys[i]-oy;imageResources=d.imageResources;
-    for(const l of d.children){l.left+=x;l.top+=y;VectorShapeFills.offsetPsd(l,x,y);if(l.text){l.text.transform[4]+=x;l.text.transform[5]+=y;}}
+    const d=await psdLayers(page,ppi,sources),x=xs[i]-ox,y=ys[i]-oy;imageResources=d.imageResources;
+    for(const l of d.children){l.left+=x;l.top+=y;VectorShapeFills.offsetPsd(l,x,y);SmartObjects.offset(l,x,y);if(l.text){l.text.transform[4]+=x;l.text.transform[5]+=y;}}
     const backgroundType=+(page.dataset.psdBackground||1),color=JSON.parse(page.dataset.psdColor||'{"r":255,"g":255,"b":255}');
     if(backgroundType!==3){ctx.fillStyle=backgroundType===2?'black':backgroundType===4?'rgb('+[color.r||0,color.g||0,color.b||0].join(',')+')':'white';ctx.fillRect(x,y,d.width,d.height);}
     ctx.drawImage(d.canvas,x,y);groups.push({name:layout[i].name,opened:true,children:d.children,artboard:{rect:{left:x,top:y,right:x+d.width,bottom:y+d.height},backgroundType,color}});
   }
   imageResources.xmpMetadata='<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:vq="https://vector.zhangshuo.work/ns/artboards/1.0/" vq:originX="'+(ox/scale)+'" vq:originY="'+(oy/scale)+'"/></rdf:RDF></x:xmpmeta>';
-  return new Blob([agPsd.writePsd({width:w,height:h,canvas,children:groups,imageResources,artboards:{count:groups.length,autoExpandEnabled:true,autoNestEnabled:true}})],{type:'image/vnd.adobe.photoshop'});
+  const outputPsd={width:w,height:h,canvas,children:groups,imageResources,artboards:{count:groups.length,autoExpandEnabled:true,autoNestEnabled:true}};
+  await SmartObjects.linkFiles(outputPsd,sources);
+  return new Blob([agPsd.writePsd(outputPsd)],{type:'image/vnd.adobe.photoshop'});
 }
 async function preservedPdf(pages,original,forceNew=false,kitMarkers){
   if(!original)return pdfOut(pages,true,kitMarkers);
@@ -259,6 +291,6 @@ async function preservedPdf(pages,original,forceNew=false,kitMarkers){
   await target.attach(new TextEncoder().encode(JSON.stringify({version:1,pdfTextVersion:2,pages:pages.map(M.xml)})),'vector-workbench.json',{mimeType:'application/json',description:'Editable vector workbench pages'});
   return new Blob([await target.save()],{type:'application/pdf'});
 }
-async function output(pages,idx,fmt,original){if(fmt==='svg'){const svg=pages[idx].cloneNode(true),unit=validBoardUnit(svg.dataset.boardUnit)?svg.dataset.boardUnit:'mm';const bounds=Artboards.viewBox(pages[idx]);for(const key of ['width','height'])svg.setAttribute(key,Number((bounds[key]/boardUnits[unit]).toFixed(10))+unit);return new Blob([M.xml(svg)],{type:'image/svg+xml'});}if(fmt==='psd')return psdOut([pages[idx]],false);if(fmt==='psd-all')return psdOut(pages,true);if(fmt==='ai-kit')return ArtboardFormats.kit(pages,marks=>preservedPdf(pages,original,true,marks),lib);if(fmt==='eps')return new Blob([await postscript(await(await pdfOut([pages[idx]])).arrayBuffer(),'eps')],{type:'application/postscript'});if(fmt==='pdf')return preservedPdf(pages,original);throw Error('请选择有效的导出格式。');}
-window.VectorFormats={open,output,canvasOf,loadLibrary:lib,fonts,image,dataURL,loadFontReader:()=>lib('fontkit')};
+async function output(pages,idx,fmt,original,sources){if(fmt==='svg'){const svg=pages[idx].cloneNode(true),unit=validBoardUnit(svg.dataset.boardUnit)?svg.dataset.boardUnit:'mm';const bounds=Artboards.viewBox(pages[idx]);for(const key of ['width','height'])svg.setAttribute(key,Number((bounds[key]/boardUnits[unit]).toFixed(10))+unit);return new Blob([M.xml(svg)],{type:'image/svg+xml'});}if(fmt==='psd')return psdOut([pages[idx]],false,sources);if(fmt==='psd-all')return psdOut(pages,true,sources);if(fmt==='ai-kit')return ArtboardFormats.kit(pages,marks=>preservedPdf(pages,original,true,marks),lib);if(fmt==='eps')return new Blob([await postscript(await(await pdfOut([pages[idx]])).arrayBuffer(),'eps')],{type:'application/postscript'});if(fmt==='pdf')return preservedPdf(pages,original);throw Error('请选择有效的导出格式。');}
+window.VectorFormats={open,output,embeddedPSD,canvasOf,loadLibrary:lib,fonts,image,dataURL,loadFontReader:()=>lib('fontkit')};
 })();

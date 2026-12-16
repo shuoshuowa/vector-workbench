@@ -113,7 +113,7 @@ function geom(page,e,b){
 }
 function drawables(root){return [...root.querySelectorAll('[data-vq]')].filter(e=>!e.closest('defs,clipPath,mask,pattern,marker'));}
 function color(value){if(!value||value==='none'||value.startsWith('url('))return null;const ctx=color.ctx||=document.createElement('canvas').getContext('2d');ctx.fillStyle='#000000';ctx.fillStyle=value;return /^#[a-f0-9]{6}$/i.test(ctx.fillStyle)?ctx.fillStyle:'#000000';}
-function measure(page){mount(page);const vb=page.viewBox.baseVal;
+function measure(page,sources){mount(page);const vb=page.viewBox.baseVal;
   return drawables(page).reverse().map((e,index,rows)=>{const b=box(page,e),type=e.dataset.kind,style=getComputedStyle(e),ink=color(style.fill),stroke=color(style.stroke),wm=world(page,e),scale=Math.hypot(wm.c,wm.d)||1;const clipped={x:Math.max(0,b.x),y:Math.max(0,b.y)};clipped.w=Math.max(0,Math.min(vb.width,b.x+b.w)-clipped.x);clipped.h=Math.max(0,Math.min(vb.height,b.y+b.h)-clipped.y);
     const corners=(e.matches(cornerSelector)||type==='mask')?cornerAxes(page,e,wm):null;
     const layer=e.closest('[data-layer]');
@@ -127,6 +127,7 @@ function measure(page){mount(page);const vb=page.viewBox.baseVal;
       stroke:{enabled:!!stroke,width:stroke?Math.max(.1,parseFloat(style.strokeWidth)*scale/PT):1,color:stroke},radius:corners?.x||0,circularCorners:circular(corners)};
     if(type==='text'){const t=e.querySelector('tspan')||e,s=getComputedStyle(t);row.text=e.dataset.text??([...e.querySelectorAll('tspan[data-line]')].map(n=>n.textContent).join('\n')||e.textContent);row.name=row.text.slice(0,38)||'空文字';row.pt=+(parseFloat(s.fontSize)*scale/PT).toFixed(3)||12;row.fontSource=VectorFonts.metadata(e);row.font=row.fontSource?.name||s.fontFamily.replace(/["']/g,'').split(',')[0];row.fill=color(s.fill);}
     if(type==='text'){const s=getComputedStyle(e.querySelector('tspan')||e);row.paragraph={...(VectorParagraphs.info(e)||VectorParagraphs.inferred(e)),weight:s.fontWeight,style:s.fontStyle,matrix:[wm.a,wm.b,wm.c,wm.d,wm.e,wm.f]};row.overflow=Number(e.dataset.overflow)||0;}
+    if(type==='image')row.smart=SmartObjects.describe(e,sources);
     row.stroke=VectorStroke.read(e,row.stroke);row.canPlaceStroke=VectorStroke.eligible(e);row.effects=VectorEffects.read(e);if(e.dataset.solidFill)row.fill=color(e.dataset.solidFill);return row;});}
 function clone(e){const c=e.cloneNode(true),all=[c,...c.querySelectorAll('*')],ids=new Map();
   for(const n of all){if(n.id){const next='ref'+crypto.randomUUID();ids.set(n.id,next);n.id=next;}if(n.dataset?.vq)n.dataset.vq=String(++serial);if(n.dataset?.layerUid)n.dataset.layerUid=crypto.randomUUID();}
