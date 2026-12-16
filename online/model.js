@@ -116,7 +116,12 @@ function color(value){if(!value||value==='none'||value.startsWith('url('))return
 function measure(page){mount(page);const vb=page.viewBox.baseVal;
   return drawables(page).reverse().map((e,index,rows)=>{const b=box(page,e),type=e.dataset.kind,style=getComputedStyle(e),ink=color(style.fill),stroke=color(style.stroke),wm=world(page,e),scale=Math.hypot(wm.c,wm.d)||1;const clipped={x:Math.max(0,b.x),y:Math.max(0,b.y)};clipped.w=Math.max(0,Math.min(vb.width,b.x+b.w)-clipped.x);clipped.h=Math.max(0,Math.min(vb.height,b.y+b.h)-clipped.y);
     const corners=(e.matches(cornerSelector)||type==='mask')?cornerAxes(page,e,wm):null;
-    const row={id:id(e),uid:e.dataset.vq,type,name:e.dataset.name||names[type],box:b,hit:clipped,layer:e.closest('[data-layer]')?.dataset.layer||'画板对象',locked:false,
+    const layer=e.closest('[data-layer]');
+    if(layer&&!layer.dataset.layerUid)layer.dataset.layerUid=crypto.randomUUID();
+    const parentHidden=!e.parentElement.hasAttribute('data-psd-base')&&!!e.parentElement.closest('[data-vq-hidden]');
+    const row={id:id(e),uid:e.dataset.vq,type,name:e.dataset.name||names[type],box:b,hit:clipped,layer:layer?.dataset.layer||'画板对象',
+      layerId:layer?.dataset.layerUid||'page',locked:e.dataset.vqLocked==='1',
+      hidden:parentHidden||e.dataset.vqHidden==='1',parentHidden,
       canForward:index>0,canBackward:index<rows.length-1,canImage:['image','mask','rect'].includes(type),canCrop:type==='mask'&&!!e.querySelector('image'),
       canRound:!!corners,cornerRadii:corners?.radii,canFill:['rect','shape'].includes(type),filled:!!ink,fill:ink,
       stroke:{enabled:!!stroke,width:stroke?Math.max(.1,parseFloat(style.strokeWidth)*scale/PT):1,color:stroke},radius:corners?.x||0,circularCorners:circular(corners)};
@@ -124,7 +129,7 @@ function measure(page){mount(page);const vb=page.viewBox.baseVal;
     if(type==='text'){const s=getComputedStyle(e.querySelector('tspan')||e);row.paragraph={...(VectorParagraphs.info(e)||VectorParagraphs.inferred(e)),weight:s.fontWeight,style:s.fontStyle,matrix:[wm.a,wm.b,wm.c,wm.d,wm.e,wm.f]};row.overflow=Number(e.dataset.overflow)||0;}
     row.stroke=VectorStroke.read(e,row.stroke);row.canPlaceStroke=VectorStroke.eligible(e);row.effects=VectorEffects.read(e);if(e.dataset.solidFill)row.fill=color(e.dataset.solidFill);return row;});}
 function clone(e){const c=e.cloneNode(true),all=[c,...c.querySelectorAll('*')],ids=new Map();
-  for(const n of all){if(n.id){const next='ref'+crypto.randomUUID();ids.set(n.id,next);n.id=next;}if(n.dataset?.vq)n.dataset.vq=String(++serial);}
+  for(const n of all){if(n.id){const next='ref'+crypto.randomUUID();ids.set(n.id,next);n.id=next;}if(n.dataset?.vq)n.dataset.vq=String(++serial);if(n.dataset?.layerUid)n.dataset.layerUid=crypto.randomUUID();}
   for(const n of all)if(n.dataset?.clip&&ids.has(n.dataset.clip))n.dataset.clip=ids.get(n.dataset.clip);
   for(const n of all)for(const a of [...n.attributes]){const v=a.value.replace(/url\(#([^)]*)\)/g,(s,k)=>ids.has(k)?'url(#'+ids.get(k)+')':s);if(v!==a.value)a.value=v;if(a.localName==='href'&&ids.has(v.slice(1))&&v.startsWith('#'))a.value='#'+ids.get(v.slice(1));}return c;}
 function classify(root){

@@ -16,10 +16,10 @@
     function edit(input){
       const o=chosen(),v=input.valueAsNumber;
       if(!o?.cornerRadii||!Number.isFinite(v)||v<0)return;
-      const radii=o.cornerRadii.slice();radii[i]=Math.min(Number(slider.max),v);
-      if(input===slider)number.value=radii[i];else slider.value=radii[i];
+      const radii=o.cornerRadii.slice();radii[i]=Math.min(Number(slider.max),v)*objectFactor();
+      if(input===slider)number.value=v;else slider.value=v;
       if(radii[i]===o.cornerRadii[i])return;
-      if(i===0)$('radius').value=$('radiusSlider').value=radii[0];
+      if(i===0)$('radius').value=$('radiusSlider').value=displayLength(radii[0]);
       changeLocally([{kind:'round',id:o.id,r:radii[0],radii}],'corner-'+i);
     }
     for(const input of [number,slider]){
@@ -32,8 +32,9 @@
     const values=o.cornerRadii,each=Array.isArray(values);
     mode.value=each?'each':'all';grid.hidden=!each;uniform.hidden=row.hidden=each;
     if(each)fields.forEach(({number,slider},i)=>{
-      number.max=slider.max=String(Math.max(0,Math.min(o.box.w,o.box.h)/2));
-      number.value=Number(values[i].toFixed(7));slider.value=values[i];
+      number.labels[0].textContent=['左上','右上','右下','左下'][i]+' ('+objectUnit()+')';
+      number.max=slider.max=String(displayLength(Math.min(o.box.w,o.box.h)/2));
+      number.value=displayLength(values[i]);slider.value=number.value;
     });
   }
   mode.onchange=()=>{

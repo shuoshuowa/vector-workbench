@@ -52,22 +52,46 @@ const VectorDelivery=(()=>{
     if(fmt==='jpg'||bg!==3){const color=JSON.parse(page.dataset.psdColor||'{}');ctx.globalCompositeOperation='destination-over';ctx.fillStyle=bg===2?'#000':bg===4?'rgb('+[color.r||0,color.g||0,color.b||0]+')':'#fff';ctx.fillRect(0,0,w,h);}
     try{return await new Promise((ok,no)=>c.toBlob(blob=>blob?ok(blob):no(Error('图片编码失败。')),fmt==='jpg'?'image/jpeg':'image/png',.94));}finally{c.width=c.height=1;}
   }
+  function visibleCopy(page){
+    if(!page.querySelector('[data-vq-hidden]'))return page;
+    const copy=page.cloneNode(true);
+    for(const node of copy.querySelectorAll('[data-vq-hidden]'))node.remove();
+    delete copy.dataset.sourcePage;
+    return copy;
+  }
   async function output(pages,idx,filename,request){
-    const {format:fmt,range,elementId}=request,all=range==='all',single=range==='element';if(!['all','current','element'].includes(range))throw Error('请选择导出范围。');
-    const selected=single?[isolate(pages[idx],elementId)]:all?pages:[pages[idx]];
-    const labels=Artboards.list(pages),stem=safeName(filename.replace(/\.[^.]+$/,'')),name=single?safeName(selected[0].dataset.boardName):all?stem:safeName(labels[idx].name);
+    const {format:fmt,range,elementId}=request,all=range==='all',single=range==='element';
+    if(!['all','current','element','custom'].includes(range))throw Error('请选择导出范围。');
+    let order=[idx];
+    if(all)order=pages.map((_,i)=>i);
+    if(range==='custom'){
+      const indices=request.indices;
+      if(!Array.isArray(indices)||!indices.length||indices.some(i=>!Number.isInteger(i)||!pages[i]))
+        throw Error('请重新选择导出画板。');
+      order=[...new Set(indices)].sort((a,b)=>a-b);
+    }
+    const selected=single?[isolate(pages[idx],elementId)]:order.map(i=>fmt==='vqproj'?pages[i]:visibleCopy(pages[i]));
+    const active=Math.max(0,order.indexOf(idx));
+    const labels=Artboards.list(pages),stem=safeName(filename.replace(/\.[^.]+$/,''));
+    const name=single?safeName(selected[0].dataset.boardName):all?stem:selected.length===1?safeName(labels[order[0]].name):stem+'-选定画板';
     const factor=Number(request.factor||1);if(![1,2,3].includes(factor))throw Error('图片倍率无效。');
-    if(fmt==='vqproj')return {blob:await project(selected,all?idx:0),name:name+'.vqproj'};
+    if(fmt==='vqproj')return {blob:await project(selected,active),name:name+'.vqproj'};
     const batch=images.has(fmt)&&selected.length>1;
     if(images.has(fmt)){
       if(!batch)return {blob:await raster(selected[0],fmt,factor,VectorFormats.canvasOf),name:name+'.'+fmt};
       await VectorFormats.loadLibrary('fflate');const entries={};
-      for(const [i,page] of selected.entries()){$('busyText').textContent='正在生成图片 '+(i+1)+' / '+selected.length+' · '+labels[i].name;const blob=await raster(page,fmt,factor,VectorFormats.canvasOf);entries[String(i+1).padStart(String(selected.length).length<2?2:String(selected.length).length,'0')+'-'+safeName(labels[i].name)+'.'+fmt]=new Uint8Array(await blob.arrayBuffer());}
+      for(const [i,page] of selected.entries()){
+        const originalIndex=order[i],label=labels[originalIndex].name;
+        $('busyText').textContent='正在生成图片 '+(i+1)+' / '+selected.length+' · '+label;
+        const blob=await raster(page,fmt,factor,VectorFormats.canvasOf);
+        const prefix=String(originalIndex+1).padStart(Math.max(2,String(pages.length).length),'0');
+        entries[prefix+'-'+safeName(label)+'.'+fmt]=new Uint8Array(await blob.arrayBuffer());
+      }
       $('busyText').textContent='正在打包 '+selected.length+' 张图片…';return {blob:new Blob([fflate.zipSync(entries,{level:0})],{type:'application/zip'}),name:stem+'-'+selected.length+'张画板.zip'};
     }
-    if(all&&['svg','eps'].includes(fmt)&&selected.length>1)throw Error('此格式一次导出一个画板。');
-    const code=fmt==='psd'&&all&&selected.length>1?'psd-all':fmt;
-    const blob=await VectorFormats.output(selected,all?idx:0,code,single?null:request.original);
+    if(['svg','eps'].includes(fmt)&&selected.length>1)throw Error('此格式一次导出一个画板。');
+    const code=fmt==='psd'&&selected.length>1?'psd-all':fmt;
+    const blob=await VectorFormats.output(selected,active,code,single?null:request.original);
     return {blob,name:name+'-编辑版.'+(fmt==='ai-kit'?'zip':fmt)};
   }
   return {output,openProject};

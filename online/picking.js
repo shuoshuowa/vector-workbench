@@ -2,7 +2,7 @@
 function browserCanvasPick(event, position) {
   const page = doc();
   if (position.x < 0 || position.y < 0 || position.x > page.width || position.y > page.height) return null;
-  const rows = new Map(page.items.filter(o => !o.locked && matches(o)).map(o => [o.id, o]));
+  const rows = new Map(page.items.filter(o => !o.locked && !o.hidden && matches(o)).map(o => [o.id, o]));
   const {clientX, clientY} = event;
 
   // Drafts are drawn above the imported scene. Only enable hit testing for this query.

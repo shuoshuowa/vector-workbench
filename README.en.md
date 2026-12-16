@@ -10,6 +10,8 @@ Open the sample, switch to page two and double-click the heading. Type on the ar
 
 **Formats.** The browser edition opens PDF, PDF-compatible AI, EPS, SVG and supported PSD files. It exports multi-page PDF and current-artboard SVG/EPS, layered RGB PSD or multi-artboard PSD. EPS outlines text. Some PSD elements rasterize. Outlined text in an input file remains a path; complex transparency, effects and unavailable fonts can affect fidelity. Illustrator can split exported PDF text into lines or font runs. Use Shift+O to arrange named artboards and the Illustrator transfer ZIP to rebuild their positions and editable gradient text in Illustrator. The separate Illustrator integration uses an installed, licensed copy of Illustrator for native AI export.
 
+Lock or hide objects from the layer list. Use **Save project** or `Ctrl+Shift+S` to keep all artboards and hidden objects in a local `.vqproj` file. To deliver a subset, select the required artboards in the export dialog. Image ZIPs keep the original page numbers. Delivery formats omit hidden objects.
+
 ## Windows desktop app
 
 Extract the entire portable ZIP, then launch **VectorWorkbench.exe** on Windows 10 or 11 x64. The editor runs offline using Microsoft Edge WebView2 Runtime. Fonts, format libraries and the example PDF are included. Export opens a native Save As dialog. To rebuild, run `pwsh -File windows/package.ps1` on Windows with Node.js 22+ and PowerShell 7.

@@ -38,6 +38,6 @@
     else f.shadow=$('fxShadow').checked?shadowInput(f.shadow,id):null;
     sections();changeLocally([{kind:'appearance',id:o.id,fx:f}],o.id+'|'+id);
   });
-  $('fxStroke').onclick=()=>{$('strokeBox').scrollIntoView({block:'nearest'});$('strokeOn').focus();};
+  $('fxStroke').onclick=()=>{$('strokeBox').scrollIntoView({block:'start'});$('strokeOn').focus({preventScroll:true});};
   window.AppearancePanel={update};update();
 })();

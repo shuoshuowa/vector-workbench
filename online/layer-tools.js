@@ -4,6 +4,39 @@
     const b=document.createElement('button');b.type='button';b.dataset.stack=key;b.textContent=label;toolbar.append(b);
   }
   $('layerShelf').after(toolbar);
+  const ratio=document.createElement('label');
+  ratio.className='ratio-lock';
+  ratio.innerHTML='<input type="checkbox" id="objectRatio">等比';
+  $('positionBox').querySelector('h3').append(ratio);
+  $('positionBox').addEventListener('input',e=>{
+    const o=chosen(),id=e.target.id,value=e.target.valueAsNumber;
+    if(!o||!$('objectRatio').checked||!(value>0))return;
+    if(id==='w')$('h').value=+(value*o.box.h/o.box.w).toFixed(4);
+    if(id==='h')$('w').value=+(value*o.box.w/o.box.h).toFixed(4);
+  });
+  function appendControls(row,o){
+    const main=row.querySelector('.object');
+    main.disabled=!!(o.locked||o.hidden);
+    main.draggable=!main.disabled;
+    row.classList.toggle('muted-layer',!!o.hidden);
+    for(const field of ['lock','hide']){
+      const lock=field==='lock',active=lock?o.locked:o.hidden;
+      const label=lock?(active?'解锁':'锁定'):(active?'显示':'隐藏');
+      const control=document.createElement('button');
+      control.className='layer-action';control.type='button';control.dataset.action=field;
+      control.title=o.parentHidden&&!lock?'请先显示剪贴基底':label;
+      control.disabled=!!(!lock&&o.parentHidden);
+      control.setAttribute('aria-label',control.title+' '+o.name);
+      control.setAttribute('aria-pressed',String(!!active));
+      control.innerHTML=svg(lock?(active?'lock':'unlock'):(active?'off':'eye'));
+      control.onclick=()=>{
+        if(working||!allowLeave())return;
+        const action={kind:'layerState',id:o.id,ids:pickedIds(),field,enabled:!active};
+        run('正在更新图层…',()=>api('act',{action}),'inline');
+      };
+      row.append(control);
+    }
+  }
   const size=document.createElement('section');size.id='selectionSize';
   size.innerHTML='<h3>选区尺寸 <small>mm</small></h3><div class="text-metrics"><label>宽<input id="groupWidth" type="number" min=".01" max="5000" step="any"></label><label>高<input id="groupHeight" type="number" min=".01" max="5000" step="any"></label></div><div class="group-size-actions"><label><input type="checkbox" id="groupRatio" checked> 等比</label><button id="applyGroupSize" type="button">应用尺寸</button></div>';
   $('multiTitle').after(size);
@@ -21,7 +54,9 @@
   list.addEventListener('drop',e=>{if(!moving||!over)return;e.preventDefault();const anchor=over.dataset.id,direction=over.classList.contains('drop-above')?'above':'below',ids=moving;reset();moving=null;order(direction,anchor,ids);});
   list.addEventListener('dragend',()=>{reset();moving=null;});
   function dimensions(){return extent(pickedItems().map(o=>o.box));}
-  function applySize(){const b=dimensions(),w=$('groupWidth').valueAsNumber,h=$('groupHeight').valueAsNumber;if(!b||groupIds.length<2||![w,h].every(n=>Number.isFinite(n)&&n>=.01&&n<=5000))return;
+  function applySize(){const b=dimensions();if(!b||groupIds.length<2)return;
+    const w=inputLength($('groupWidth'),b.w),h=inputLength($('groupHeight'),b.h);
+    if(![w,h].every(n=>Number.isFinite(n)&&n>=.01&&n<=5000))return error('请输入有效的选区宽高。');
     if(Math.abs(b.w-w)<.0005&&Math.abs(b.h-h)<.0005)return;
     queueLayout(groupMoves(pickedItems(),b,{...b,w,h}));}
   size.addEventListener('input',e=>{const b=dimensions(),v=e.target.valueAsNumber;if(!b||!$('groupRatio').checked||!(v>0))return;
@@ -66,7 +101,13 @@
     const d=doc(),forward=d&&canShift(d,true),back=d&&canShift(d,false);
     for(const b of toolbar.children)b.disabled=!(['front','up'].includes(b.dataset.stack)?forward:back);
     const o=chosen();if(o?.paragraph)weights.value=String(effective(o));
-    if(groupIds.length>1){const b=dimensions();$('groupWidth').value=+b.w.toFixed(5);$('groupHeight').value=+b.h.toFixed(5);}
+    for(const label of document.querySelectorAll('#selectionSize h3 small,#positionBox h3 small,#roundBox .unit span'))label.textContent=objectUnit();
+    if(groupIds.length>1){
+      const b=dimensions();
+      for(const [id,key] of [['groupWidth','w'],['groupHeight','h']]){
+        $(id).min=.01/objectFactor();$(id).max=5000/objectFactor();$(id).value=displayLength(b[key]);
+      }
+    }
   }
-  window.VectorLayerTools={update};update();
+  window.VectorLayerTools={update,appendControls};update();
 })();

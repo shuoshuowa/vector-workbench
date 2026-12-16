@@ -3,7 +3,7 @@
   const ns='http://www.w3.org/2000/svg',ptMM=25.4/72;
   let mode='layer',gesture=null,tick=0;
   const panel=document.createElement('div');panel.className='text-layout-controls';
-  panel.innerHTML='<div class="text-modes"><button type="button" data-text-mode="layer">文字图层</button><button type="button" data-text-mode="frame">文本框</button></div><small id="textModeHint"></small><div class="paragraph-align" role="group" aria-label="段落对齐"><button type="button" data-paragraph-align="left">左对齐</button><button type="button" data-paragraph-align="center">居中</button><button type="button" data-paragraph-align="right">右对齐</button></div><div class="source-font-info"><small id="sourceFontInfo"></small><button type="button" id="matchSourceFont" hidden>匹配本机原字体</button></div><div class="text-metrics"><label>行高 (pt)<input id="textLeading" type="number" min="0.1" max="2000" step="any" placeholder="自动"></label><label>字间距 (pt)<input id="textTracking" type="number" min="-100" max="1000" step="any"></label><label>框宽 (mm)<input id="textFrameWidth" type="number" min=".1" max="5000" step="any"></label><label>框高 (mm)<input id="textFrameHeight" type="number" min=".1" max="5000" step="any" placeholder="自动"></label></div><small id="textOverflow" role="status"></small>';
+  panel.innerHTML='<div class="text-modes"><button type="button" data-text-mode="layer">文字图层</button><button type="button" data-text-mode="frame">文本框</button></div><small id="textModeHint"></small><div class="paragraph-align" role="group" aria-label="段落对齐"><button type="button" data-paragraph-align="left">左对齐</button><button type="button" data-paragraph-align="center">居中</button><button type="button" data-paragraph-align="right">右对齐</button></div><div class="source-font-info"><small id="sourceFontInfo"></small><button type="button" id="matchSourceFont" hidden>匹配本机原字体</button></div><div class="text-metrics"><label>行高 (pt)<input id="textLeading" type="number" min="0.1" max="2000" step="any" placeholder="自动"></label><label>字间距 (pt)<input id="textTracking" type="number" min="-100" max="1000" step="any"></label><label><span id="frameWidthUnit">框宽 (mm)</span><input id="textFrameWidth" type="number" min=".1" max="5000" step="any"></label><label><span id="frameHeightUnit">框高 (mm)</span><input id="textFrameHeight" type="number" min=".1" max="5000" step="any" placeholder="自动"></label></div><small id="textOverflow" role="status"></small>';
   const tracking=document.createElement('div');
   tracking.className='ps-tracking';tracking.innerHTML='<label for="psTracking">Photoshop 字距 <small>1/1000 em</small></label><input id="psTracking" type="number" step="1"><input id="psTrackingSlider" type="range" min="-200" max="500" step="1" aria-label="调整 Photoshop 字距">';
   panel.querySelector('.text-metrics').before(tracking);$('typeBox').append(panel);
@@ -42,7 +42,9 @@
     const trackingValue=1000*(f.spacing||0)/b.size;
     setField('psTracking',trackingValue);
     $('psTrackingSlider').min=Math.min(-200,Math.floor(trackingValue));$('psTrackingSlider').max=Math.max(500,Math.ceil(trackingValue));$('psTrackingSlider').value=trackingValue;
-    setField('textTracking',(f.spacing||0)*b.sx/ptMM);setField('textFrameWidth',f.width*b.sx);setField('textFrameHeight',f.height?f.height*b.sy:null);
+    setField('textTracking',(f.spacing||0)*b.sx/ptMM);$('frameWidthUnit').textContent='框宽 ('+objectUnit()+')';$('frameHeightUnit').textContent='框高 ('+objectUnit()+')';
+    setField('textFrameWidth',f.width*b.sx/objectFactor());setField('textFrameHeight',f.height?f.height*b.sy/objectFactor():null);
+    for(const id of ['textFrameWidth','textFrameHeight']){$(id).min=.1/objectFactor();$(id).max=5000/objectFactor();}
     $('textOverflow').textContent=o.overflow?'另有 '+o.overflow+' 行超出框高。拉高文本框或清空框高可显示。':'';
     if(!framing)return;
     overlay.setAttribute('viewBox','0 0 '+doc().width+' '+doc().height);
@@ -57,7 +59,7 @@
   panel.addEventListener('input',e=>{const el=e.target,o=chosen();if(el.tagName!=='INPUT'||!o?.paragraph||el.validity.badInput||!el.validity.valid)return;
     const n=el.value===''?null:el.valueAsNumber,b=localFrame(o),f=settings(o.paragraph);
     switch(el.id){case 'psTracking':case 'psTrackingSlider':if(n===null)return;f.spacing=n*b.size/1000;break;case 'textLeading':f.advance=n===null?0:n*ptMM/b.sy;break;case 'textTracking':f.spacing=(n||0)*ptMM/b.sx;break;
-      case 'textFrameWidth':if(n===null)return;f.point=false;f.width=n/b.sx;break;case 'textFrameHeight':f.point=false;f.height=n===null?0:n/b.sy;break;default:return;}
+      case 'textFrameWidth':if(n===null)return;f.point=false;f.width=n*objectFactor()/b.sx;break;case 'textFrameHeight':f.point=false;f.height=n===null?0:n*objectFactor()/b.sy;break;default:return;}
     set(o,f,o.id+'|'+el.id);
   });
   panel.addEventListener('change',()=>{inputUndoKey='';});

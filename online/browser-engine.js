@@ -28,6 +28,26 @@ async function action(a){
   const p=current(),v=p.viewBox.baseVal;M.mount(p);let e=a.id?row(a.id):null;
   switch(a.kind){
     case 'shape':case 'rectangle':e=M.newShape(a);p.append(e);break;
+    case 'layerState':{
+      if(a.field==='lock'){
+        if(a.enabled)e.dataset.vqLocked='1';else delete e.dataset.vqLocked;
+      }else if(a.field==='hide'){
+        // A hidden clipping base also hides its contents, while keeping each child's own visibility.
+        const stack=e.parentElement.hasAttribute('data-psd-base')?e.closest('[data-psd-clip-stack]'):null;
+        const target=stack||e;
+        if(a.enabled){
+          e.dataset.vqHidden='1';target.dataset.vqHidden='1';
+          target.dataset.previousDisplay=target.getAttribute('display')||'';
+          target.setAttribute('display','none');
+        }else{
+          delete e.dataset.vqHidden;delete target.dataset.vqHidden;
+          if(target.dataset.previousDisplay)target.setAttribute('display',target.dataset.previousDisplay);
+          else target.removeAttribute('display');
+          delete target.dataset.previousDisplay;
+        }
+      }else throw Error('未知图层操作。');
+      return (a.ids||[]).map(mapId).filter(id=>id!==M.id(e)||!a.enabled);
+    }
     case 'addText':e=M.mark(M.make('text',{x:0,y:0,transform:'translate('+v.width*.35+' '+v.height*.45+')','font-size':16*M.PT,'font-family':'sans-serif',fill:'#000000'}),'text');e.textContent='新增文字';p.append(e);VectorParagraphs.store(e,{x:0,y:0,width:40,leading:1.2});break;
     case 'text':M.setText(e,a);break;
     case 'appearance':VectorEffects.commit(p,e,a.fx);break;
@@ -73,7 +93,8 @@ async function request(route,opts={}){
  if(cmd==='fonts')return F.fonts();
  if(cmd==='upload'){const asset=crypto.randomUUID();files.set(asset,opts.body);return {asset};}
  const a=JSON.parse(opts.body||'{}');if(a.version!==rev)throw Error('画板已更新，请重试。');
- if(cmd==='export'){const delivery=a.range?await VectorDelivery.output(pages,idx,filename,{...a,original}):null;const result=delivery?delivery.blob:await F.output(pages,idx,a.format,original);if(download)URL.revokeObjectURL(download);download=URL.createObjectURL(result);if(['pdf','vqproj'].includes(a.format)&&(!a.range||a.range==='all'||(a.range==='current'&&pages.length===1)))saved=stamp;
+ if(cmd==='export'){const delivery=a.range?await VectorDelivery.output(pages,idx,filename,{...a,original}):null;const result=delivery?delivery.blob:await F.output(pages,idx,a.format,original);if(download)URL.revokeObjectURL(download);download=URL.createObjectURL(result);const complete=!a.range||a.range==='all'||(a.range==='current'&&pages.length===1);
+   if(complete&&(a.format==='vqproj'||a.format==='pdf'&&!pages.some(page=>page.querySelector('[data-vq-hidden]'))))saved=stamp;
    rev++;persist();const multi=['pdf','psd-all','ai-kit'].includes(a.format),ext=({'psd-all':'psd','ai-kit':'zip'})[a.format]||a.format;const filenameOut=filename.replace(/\.[^.]+$/,'')+'-编辑版'+(multi?'':'-第'+(idx+1)+'页')+'.'+ext;return {...state(),download,downloadName:delivery?.name||filenameOut};}
  if(cmd==='boardUnit'){
    const p=current();
