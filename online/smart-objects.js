@@ -37,12 +37,16 @@ const SmartObjects=(()=>{
       const image=imageOf(node);
       if(!image||!original.smartSources?.has(image.dataset.smartId))continue;
       if(!['x','y','width','height','href'].every(k=>target.getAttribute(k)===image.getAttribute(k)))continue;
-      candidates.set(image.dataset.smartId,image);
+      candidates.set(image.dataset.smartId,{image,node});
     }
     if(candidates.size!==1)throw Error('原稿中没有唯一匹配的智能对象。请核对所选图层和原始 PSD 文件。');
-    const [id,match]=candidates.entries().next().value;
+    const [id,{image:match,node}]=candidates.entries().next().value;
     target.dataset.smartId=id;
     target.dataset.smartPlacement=match.dataset.smartPlacement;
+    if(node.dataset.vqFx){
+      const overlay=VectorEffects.read(node)?.overlay,existing=VectorEffects.read(owner)||{};
+      if(overlay&&!('overlay' in existing))owner.dataset.vqFx=JSON.stringify({...existing,overlay});
+    }
     pages.smartSources=new Map(pages.smartSources);
     pages.smartSources.set(id,original.smartSources.get(id));
   }

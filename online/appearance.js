@@ -11,6 +11,47 @@ const VectorEffects=(()=>{
     return {angle,x:Math.abs(Math.cos(r))<1e-12?0:-Math.cos(r)*distance,y:Math.abs(Math.sin(r))<1e-12?0:Math.sin(r)*distance};
   }
   function read(el){try{return el.dataset.vqFx?JSON.parse(el.dataset.vqFx):null;}catch{return null;}}
+  // A Photoshop Color Overlay changes RGB inside the layer's original alpha.
+  // Keep its source intact, including transparent pixels and embedded PSB data.
+  function overlayChannels(overlay){
+    const color=rgb(overlay.color),opacity=Math.max(0,Math.min(1,overlay.alpha));
+    return [color.r,color.g,color.b].map(byte=>{
+      const ink=byte/255;
+      return base=>{
+        let mixed=ink;
+        switch(overlay.blend){
+          case 'multiply':mixed=base*ink;break;
+          case 'screen':mixed=1-(1-base)*(1-ink);break;
+          case 'overlay':mixed=base<.5?2*base*ink:1-2*(1-base)*(1-ink);break;
+          case 'lighten':mixed=Math.max(base,ink);break;
+          case 'darken':mixed=Math.min(base,ink);break;
+          case 'difference':mixed=Math.abs(base-ink);break;
+        }
+        return base+(mixed-base)*opacity;
+      };
+    });
+  }
+  function overlayFilter(overlay){
+    const channels=overlayChannels(overlay);
+    // Linear modes do not need a lookup table, whose 8-bit entries some
+    // renderers truncate before they composite the image.
+    if(!['overlay','difference','lighten','darken'].includes(overlay.blend)){
+      const values=channels.flatMap((fn,i)=>{
+        const row=[0,0,0,0,fn(0)];
+        row[i]=fn(1)-fn(0);
+        return row;
+      });
+      values.push(0,0,0,1,0);
+      return M.make('feColorMatrix',{in:'SourceGraphic',type:'matrix',values:values.join(' '),result:'colorOverlay'});
+    }
+    const transfer=M.make('feComponentTransfer',{in:'SourceGraphic',result:'colorOverlay'});
+    const steps=['difference','lighten','darken'].includes(overlay.blend)?255:2;
+    channels.forEach((channel,i)=>{
+      const table=Array.from({length:steps+1},(_,j)=>channel(j/steps));
+      transfer.append(M.make('feFunc'+'RGB'[i],{type:'table',tableValues:table.join(' ')}));
+    });
+    return transfer;
+  }
   function scale(el){const root=el.ownerSVGElement?.closest('svg');if(!root?.getScreenCTM()||!el.getScreenCTM())return {x:1,y:1};
     const m=root.getScreenCTM().inverse().multiply(el.getScreenCTM());return {x:Math.hypot(m.a,m.b)||1,y:Math.hypot(m.c,m.d)||1};}
   function bounds(el,s,sc){const b=el.getBBox(),dx=s.x/sc.x,dy=s.y/sc.y,blur=s.blur;
@@ -23,7 +64,7 @@ const VectorEffects=(()=>{
     if(!fx){[el.style.opacity,el.style.mixBlendMode,el.style.filter,el.style.fill]=st.base;for(const [n,v] of st.styles)n.style.fill=v;st.defs?.remove();states.delete(el);return;}
     if(write)el.dataset.vqFx=JSON.stringify(fx);
     const svg=el.ownerSVGElement;if(!svg)return;const sc=scale(el),r=fx.shadow?bounds(el,fx.shadow,sc):null;
-    const signature=JSON.stringify([fx.gradient,fx.shadow,sc.x,sc.y,r,fx.gradient?.colors?Array.from(['x','y','width','height'],k=>el.getBBox()[k]):null]);
+    const signature=JSON.stringify([fx.gradient,fx.shadow,fx.overlay,sc.x,sc.y,r,fx.gradient?.colors?Array.from(['x','y','width','height'],k=>el.getBBox()[k]):null]);
     if(st.signature!==signature||!st.defs?.isConnected){st.defs?.remove();const defs=M.make('defs',{'data-vq-appearance':el.dataset.vq||''});svg.prepend(defs);st.defs=defs;st.signature=signature;
       if(fx.gradient){const g=fx.gradient,radians=g.angle*Math.PI/180,dx=Math.cos(radians)*50,dy=Math.sin(radians)*50;
         const grad=g.kind==='radial'?M.make('radialGradient',{id:st.id+'g',cx:'50%',cy:'50%',r:'65%'}):M.make('linearGradient',{id:st.id+'g',x1:(50-dx)+'%',y1:(50-dy)+'%',x2:(50+dx)+'%',y2:(50+dy)+'%'});
@@ -33,21 +74,73 @@ const VectorEffects=(()=>{
           for(const [k,v] of Object.entries(attrs))grad.setAttribute(k,v);}
         if(g.svgGeometry?.kind===g.kind&&g.svgGeometry.angle===g.angle){for(const k of ['gradientUnits','x1','y1','x2','y2','cx','cy','r','fx','fy','fr'])grad.removeAttribute(k);for(const k of ['gradientUnits','gradientTransform','spreadMethod','x1','y1','x2','y2','cx','cy','r','fx','fy','fr'])if(g.svgGeometry.attrs?.[k]!=null)grad.setAttribute(k,g.svgGeometry.attrs[k]);}
         grad.append(...VectorShapeFills.svgStops(g).map(stop=>M.make('stop',stop)));defs.append(grad);}
-      if(fx.shadow){const s=fx.shadow,filter=M.make('filter',{id:st.id+'s',filterUnits:'userSpaceOnUse',...r,'color-interpolation-filters':'sRGB'});
-        filter.append(M.make('feGaussianBlur',{in:'SourceAlpha',stdDeviation:(s.blur/sc.x)+' '+(s.blur/sc.y),result:'soft'}),M.make('feOffset',{in:'soft',dx:s.x/sc.x,dy:s.y/sc.y,result:'offset'}),M.make('feFlood',{'flood-color':s.color,'flood-opacity':s.alpha,result:'ink'}),M.make('feComposite',{in:'ink',in2:'offset',operator:'in',result:'shadow'}));
-        const merge=M.make('feMerge');merge.append(M.make('feMergeNode',{in:'shadow'}),M.make('feMergeNode',{in:'SourceGraphic'}));filter.append(merge);defs.append(filter);}
+      if(fx.shadow||fx.overlay){
+        const filter=M.make('filter',{id:st.id+'s','color-interpolation-filters':'sRGB'});
+        if(fx.overlay)filter.append(overlayFilter(fx.overlay));
+        if(fx.shadow){
+          filter.setAttribute('filterUnits','userSpaceOnUse');
+          for(const [key,value] of Object.entries(r))filter.setAttribute(key,value);
+          const s=fx.shadow;
+          filter.append(
+            M.make('feGaussianBlur',{in:'SourceAlpha',stdDeviation:(s.blur/sc.x)+' '+(s.blur/sc.y),result:'soft'}),
+            M.make('feOffset',{in:'soft',dx:s.x/sc.x,dy:s.y/sc.y,result:'offset'}),
+            M.make('feFlood',{'flood-color':s.color,'flood-opacity':s.alpha,result:'ink'}),
+            M.make('feComposite',{in:'ink',in2:'offset',operator:'in',result:'shadow'})
+          );
+          const merge=M.make('feMerge');
+          merge.append(M.make('feMergeNode',{in:'shadow'}),M.make('feMergeNode',{in:fx.overlay?'colorOverlay':'SourceGraphic'}));
+          filter.append(merge);
+        }
+        defs.append(filter);
+      }
     }
     if('gradient' in fx){const value=fx.gradient?'url(#'+st.id+'g)':fill||'#000000';el.style.fill=value;if(raster)raster.style.fill=value;for(const n of el.querySelectorAll('tspan')){if(!st.styles.has(n))st.styles.set(n,n.style.fill);n.style.fill='inherit';}}
-    if('shadow' in fx)el.style.filter=fx.shadow?'url(#'+st.id+'s)':'none';
+    if('shadow' in fx||'overlay' in fx)el.style.filter=fx.shadow||fx.overlay?'url(#'+st.id+'s)':'none';
     if('opacity' in fx)el.style.opacity=String(fx.opacity);
     if('blend' in fx)el.style.mixBlendMode=fx.blend;
   }
   function commit(p,el,fx){const solid=el.dataset.solidFill||getComputedStyle(el).fill||'#000000';
     el.dataset.solidFill=solid;if(!states.has(el))for(const d of p.querySelectorAll('defs[data-vq-appearance]'))if(d.dataset.vqAppearance===el.dataset.vq)d.remove();apply(el,fx,solid,true);}
   function refresh(p){if(!p?.querySelector('[data-vq-fx]'))return;M.mount(p);for(const el of M.drawables(p)){const f=read(el);if(f)commit(p,el,f);}}
+  // The PDF adapter does not evaluate SVG filters. Resolve only the copied
+  // image or vector paint, preserving the document and editable text.
+  async function pdfOverlay(el,dest,overlay){
+    const channels=overlayChannels(overlay);
+    const tables=channels.map(fn=>Uint8ClampedArray.from({length:256},(_,i)=>Math.round(255*fn(i/255))));
+    const recolor=value=>{
+      const ink=M.color(value);if(!ink)return value;
+      const c=rgb(ink);
+      return hex({r:tables[0][c.r],g:tables[1][c.g],b:tables[2][c.b]});
+    };
+    const images=dest.localName==='image'?[dest]:dest.querySelectorAll(':scope > image');
+    for(const node of images){
+      const href=node.getAttribute('href')||node.getAttributeNS('http://www.w3.org/1999/xlink','href');
+      if(!href?.startsWith('data:image/'))continue;
+      const source=await VectorFormats.image(href),canvas=document.createElement('canvas');
+      canvas.width=source.naturalWidth;canvas.height=source.naturalHeight;
+      const ctx=canvas.getContext('2d');ctx.drawImage(source,0,0);
+      const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),data=pixels.data;
+      for(let i=0;i<data.length;i+=4){
+        data[i]=tables[0][data[i]];data[i+1]=tables[1][data[i+1]];data[i+2]=tables[2][data[i+2]];
+      }
+      ctx.putImageData(pixels,0,0);
+      node.removeAttributeNS('http://www.w3.org/1999/xlink','href');
+      node.setAttribute('href',canvas.toDataURL());canvas.width=1;
+    }
+    const originals=[el,...el.querySelectorAll('tspan')],copies=[dest,...dest.querySelectorAll('tspan')];
+    for(const [i,n] of originals.entries()){
+      if(n.localName==='image')continue;
+      const style=getComputedStyle(n);
+      for(const key of ['fill','stroke']){
+        if(M.color(style[key]))copies[i].style[key]=recolor(style[key]);
+      }
+    }
+    dest.style.filter='none';dest.removeAttribute('filter');
+  }
   async function pdf(root,copy,canvasOf,markers){
     M.mount(root);
     for(const el of M.drawables(root)){const fx=read(el);if(!fx)continue;const dest=copy.querySelector('[data-vq="'+el.dataset.vq+'"]');if(!dest)continue;
+      if(fx.overlay)await pdfOverlay(el,dest,fx.overlay);
       if(fx.blend&&modes[fx.blend])dest.dataset.pdfBlend=modes[fx.blend];
       const marker=markers?.get(el.dataset.vq);if(marker){for(const n of [dest,...dest.querySelectorAll('tspan')]){n.style.fill=marker;n.setAttribute('fill',marker);}}
       if(!fx.shadow)continue;
@@ -64,7 +157,7 @@ const VectorEffects=(()=>{
       dest.before(group);dest.style.opacity='1';dest.style.filter='none';dest.removeAttribute('filter');dest.removeAttribute('data-pdf-blend');group.append(img,dest);
     }
   }
-  const hex=c=>c&&'r' in c?'#'+[c.r,c.g,c.b].map(n=>Math.round(n).toString(16).padStart(2,'0')).join(''):'#000000';
+  const hex=c=>c&&'r' in c?'#'+[c.r,c.g,c.b].map(n=>Math.max(0,Math.min(255,Math.round(n))).toString(16).padStart(2,'0')).join(''):'#000000';
   const rgb=h=>({r:parseInt(h.slice(1,3),16),g:parseInt(h.slice(3,5),16),b:parseInt(h.slice(5,7),16)});
   function psdStyle(e,work,ppi,nativeFill=false){
     const f=read(e)||{},computed=getComputedStyle(e),stroke=!!(e.matches('rect,path,polygon,ellipse,circle,line,text,polyline,[data-raster-edge]')&&computed.stroke!=='none'&&parseFloat(computed.strokeWidth)>0);if(!stroke&&!Object.keys(f).length)return {};const n=work.querySelector('[data-vq="'+e.dataset.vq+'"]');if(!n)return {};
@@ -76,12 +169,22 @@ const VectorEffects=(()=>{
       effects.gradientOverlay=[{enabled:true,present:true,blendMode:'normal',opacity:1,align:true,reverse:false,dither:false,offset:{x:0,y:0},type:g.kind,angle:-g.angle,scale:g.scale??1,
         gradient:VectorShapeFills.psdGradient(g)}];}
     if(s)effects.dropShadow=[{enabled:true,present:true,blendMode:'multiply',color:rgb(s.color),opacity:s.alpha,useGlobalLight:false,angle:shadowAngle(s),distance:{units:'Pixels',value:Math.hypot(s.x,s.y)*k},size:{units:'Pixels',value:s.blur*k},choke:{units:'Pixels',value:0},noise:0,antialiased:false,layerConceals:true,contour:{name:'Linear',curve:[{x:0,y:0},{x:255,y:255}]}}];
-    if(g&&!nativeFill||s||stroke)layer.effects=effects;return layer;
+    if(f.overlay){
+      const {color,alpha,blend}=f.overlay;
+      effects.solidFill=[{enabled:true,present:true,showInDialog:true,blendMode:blend||'normal',opacity:alpha,color:rgb(color)}];
+    }
+    if(g&&!nativeFill||s||stroke||f.overlay)layer.effects=effects;return layer;
   }
   function fromPsd(l,mm){
     const f={},effects=l.effects?.disabled?null:l.effects,g=effects?.gradientOverlay?.find(v=>v.enabled!==false),s=effects?.dropShadow?.find(v=>v.enabled!==false);
     if(l.blendMode&&l.blendMode!=='normal'&&modes[l.blendMode])f.blend=l.blendMode;
     if(l.opacity!=null&&l.opacity!==1)f.opacity=l.opacity;
+    const overlay=effects?.solidFill?.find(v=>v.enabled!==false&&v.present!==false);
+    if(overlay?.color){
+      const c=overlay.color;
+      const ink='r' in c?c:'fr' in c?{r:c.fr*255,g:c.fg*255,b:c.fb*255}:null;
+      if(ink)f.overlay={color:hex(ink),alpha:overlay.opacity??1,blend:overlay.blendMode||'normal'};
+    }
     if(g?.gradient?.type==='solid'){const gradient=VectorShapeFills.gradient(g.gradient,{...g,typeStyle:g.type});if(gradient)f.gradient=gradient;}
     if(s){const dist=(s.distance?.value||0)*mm;f.shadow={...shadowOffset(s.angle||0,dist),blur:(s.size?.value||0)*mm,color:hex(s.color),alpha:s.opacity??1};}
     return Object.keys(f).length?f:null;

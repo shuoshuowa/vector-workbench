@@ -305,3 +305,8 @@ main { height:calc(100dvh - var(--bar)); }
 }
 #smartShortcut:enabled:hover { background:var(--accent);color:white; }
 #smartRecover { margin-top:8px;font-size:12px; }
+
+#props[data-type=image]>#appearancePanel { order:2; }
+#fxOverlayProps .fx-line { margin-bottom:7px; }
+#fxOverlayHex { font:12px var(--mono);letter-spacing:.03em; }
+#fxOverlayColor { width:44px;height:29px;padding:2px; }

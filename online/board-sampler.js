@@ -6,7 +6,7 @@
   banner.id='sampleBanner';banner.hidden=true;banner.innerHTML='<span></span><button type="button">取消</button>';
   paper.append(surface);document.body.append(tip);document.querySelector('.canvas-wrap').append(banner);
   let session=null,hover=0;
-  const buttons=[],labels={fill:'填充色',stroke:'描边色',fxFrom:'渐变起点色',fxTo:'渐变终点色',fxShadowColor:'投影色'};
+  const buttons=[],labels={fill:'填充色',stroke:'描边色',fxFrom:'渐变起点色',fxTo:'渐变终点色',fxShadowColor:'投影色',fxOverlayColor:'叠加色'};
   const fillable=o=>!o.locked&&(o.type==='text'||o.canFill)&&o.localShape!=='line';
   const strokeable=o=>!o.locked&&!!o.stroke;
   function targets(kind){return pickedItems().filter(kind==='fill'?fillable:kind==='stroke'?strokeable:o=>!o.locked);}
@@ -18,7 +18,7 @@
     parent.append(b);buttons.push({b,kind,multi});
   }
   button($('colorBox').querySelector('.row'),'fill');button($('strokeBox'),'stroke');
-  for(const kind of ['fxFrom','fxTo','fxShadowColor']){
+  for(const kind of ['fxFrom','fxTo','fxShadowColor','fxOverlayColor']){
     const field=$(kind),wrap=document.createElement('span');wrap.className='sample-color-field';field.before(wrap);wrap.append(field);button(wrap,kind,true);
   }
   const batch=document.createElement('div');batch.className='sample-batch';$('multiPanel').append(batch);button(batch,'fill',false,true);button(batch,'stroke',false,true);

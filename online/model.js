@@ -191,6 +191,6 @@ function newShape(a){const {x,y,w,h}=a;let e;
   else if(a.shape==='line')e=make('line',{x1:x,y1:a.reverse?y+h:y,x2:x+w,y2:a.reverse?y:y+h,stroke:'#40376b','stroke-width':2*PT});
   else e=make('rect',{x,y,width:w,height:h,rx:a.shape==='rounded'?Math.min(w,h)*.15:0});
   e.setAttribute('fill',a.shape==='line'?'none':'#8979d9');return mark(e,e.localName==='rect'?'rect':'shape');}
-Object.assign(window,{VectorModel:{NS,PT,make,xml,parse,mark,id,find,names,board,mount,sourceHits,world,transform,box,move,geom,roundedPath,cornerAxes,setCornerRadius,drawables,measure,clone,classify,scene,fitPhoto,clipRect,frame,setText,newShape,
+Object.assign(window,{VectorModel:{NS,PT,make,xml,parse,mark,id,find,names,color,board,mount,sourceHits,world,transform,box,move,geom,roundedPath,cornerAxes,setCornerRadius,drawables,measure,clone,classify,scene,fitPhoto,clipRect,frame,setText,newShape,
   resumeSerial(pages){for(const p of pages)for(const e of drawables(p))serial=Math.max(serial,Number(e.dataset.vq)||0);}}});
 })();

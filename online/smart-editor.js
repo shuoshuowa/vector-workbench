@@ -39,6 +39,7 @@
     shortcut.title=o.smart.name;
     $('kind').textContent='智能对象';
     $('maskBox').hidden=true;
+    $('colorBox').hidden=true;
     const count=VectorBrowser.smartCount(o.smart.id);
     const source=$('smartSource');
     source.textContent=(o.smart.missing?'缺少外链源文件 · ':'')+o.smart.name;
