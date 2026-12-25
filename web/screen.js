@@ -147,7 +147,7 @@ function list(){
       tile.insertAdjacentHTML('beforeend',svg('copy'));
       b.ondblclick=()=>window.SmartEditor?.open(o);
     }
-    b.className='object';b.dataset.id=o.id;b.disabled=o.locked;b.title=o.name;b.setAttribute('aria-pressed',String(pickedIds().includes(o.id)));name.textContent=o.name;b.append(tile,name);b.onclick=e=>pick(o,true,state.drawingTools&&(additive||e.shiftKey||e.ctrlKey||e.metaKey));row.append(b);window.VectorLayerTools?.appendControls(row,o);frag.append(row);
+    b.className='object';b.dataset.id=o.id;b.disabled=o.locked;b.title=o.name;b.setAttribute('aria-pressed',String(pickedIds().includes(o.id)));name.textContent=o.name;b.append(tile,name);b.onclick=e=>pick(o,true,state.drawingTools&&(additive||e.shiftKey||e.ctrlKey||e.metaKey));row.append(b);window.MaskEditor?.appendThumbnail(row,o);window.VectorLayerTools?.appendControls(row,o);frag.append(row);
     if(kids&&expanded.has(o.id))for(const child of kids)append(child,depth+1);
   }
   for(const o of root)append(o,0);
@@ -223,6 +223,7 @@ function props(){
   $('maskBox').hidden=!o.canImage&&o.type!=='mask';$('picture').hidden=$('choosePhoto').hidden=!o.canImage;
   $('cropBox').hidden=o.type!=='mask';document.querySelector('.crop-tools').hidden=$('cropBox').querySelector('.subhead').hidden=!o.canCrop;
   window.SmartEditor?.inspect(o);
+  window.MaskEditor?.inspect(o);
   $('picture').textContent=o.type==='rect'?'放入图片并创建蒙版':'替换图片';$('choosePhoto').disabled=!doc().items.some(i=>i.id!==o.id&&!i.locked&&!i.hidden&&(i.type==='image'||i.canCrop));dirtyUI();
   for(const b of document.querySelectorAll('[data-order]'))b.disabled=(['up','front'].includes(b.dataset.order)?o.canForward:o.canBackward)===false;
 }
@@ -432,7 +433,7 @@ const asDOM=m=>new DOMMatrix([m.a,m.b,m.c,m.d,m.e,m.f]);
 const sceneFrame=document.createElement('iframe');sceneFrame.id='vectorScene';sceneFrame.title='矢量画板';sceneFrame.tabIndex=-1;
 sceneFrame.setAttribute('sandbox','allow-same-origin');$('art').after(sceneFrame);
 const sceneDoc=new Promise(resolve=>{sceneFrame.onload=()=>resolve(sceneFrame.contentDocument);
-  sceneFrame.srcdoc='<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:white}body>svg{display:block;width:100%;height:100%}</style>';});
+  sceneFrame.srcdoc='<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}body>svg{display:block;width:100%;height:100%}</style>';});
 function cleanScene(source){
   const xml=new DOMParser().parseFromString(source,'image/svg+xml'),svg=xml.documentElement;
   if(svg.localName!=='svg'||xml.querySelector('parsererror'))throw Error('矢量预览无效');

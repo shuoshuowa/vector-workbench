@@ -14,6 +14,8 @@ Lock or hide objects from the layer list. Use **Save project** or `Ctrl+Shift+S`
 
 Double-click an embedded Photoshop Smart Object to edit its contents. Apply changes to update shared instances across artboards, or cancel to return. Save as a project or PSD to keep supported Smart Objects editable. Edited contents are embedded as layered PSB files. Perspective warps and multi-artboard embedded documents have limited support.
 
+Select an image and run local background removal to create an editable grayscale layer mask. Press `B` to refine it and `X` to switch between hiding and restoring pixels. The portable app includes the inference engine and model. PSD exports preserve supported image masks as separate channels.
+
 ## Windows desktop app
 
 Extract the entire portable ZIP, then launch **VectorWorkbench.exe** on Windows 10 or 11 x64. The editor runs offline using Microsoft Edge WebView2 Runtime. Fonts, format libraries and the example PDF are included. Export opens a native Save As dialog. To rebuild, run `pwsh -File windows/package.ps1` on Windows with Node.js 22+ and PowerShell 7.

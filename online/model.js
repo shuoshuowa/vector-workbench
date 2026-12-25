@@ -128,10 +128,17 @@ function measure(page,sources){mount(page);const vb=page.viewBox.baseVal;
     if(type==='text'){const t=e.querySelector('tspan')||e,s=getComputedStyle(t);row.text=e.dataset.text??([...e.querySelectorAll('tspan[data-line]')].map(n=>n.textContent).join('\n')||e.textContent);row.name=row.text.slice(0,38)||'空文字';row.pt=+(parseFloat(s.fontSize)*scale/PT).toFixed(3)||12;row.fontSource=VectorFonts.metadata(e);row.font=row.fontSource?.name||s.fontFamily.replace(/["']/g,'').split(',')[0];row.fill=color(s.fill);}
     if(type==='text'){const s=getComputedStyle(e.querySelector('tspan')||e);row.paragraph={...(VectorParagraphs.info(e)||VectorParagraphs.inferred(e)),weight:s.fontWeight,style:s.fontStyle,matrix:[wm.a,wm.b,wm.c,wm.d,wm.e,wm.f]};row.overflow=Number(e.dataset.overflow)||0;}
     if(type==='image')row.smart=SmartObjects.describe(e,sources);
+    if(type==='image'||type==='mask'){
+      const image=PixelMask.picture(e),mask=PixelMask.resource(page,image);
+      row.canMask=!!image&&(!image.hasAttribute('mask')||!!mask);
+      if(mask)row.pixelMask={enabled:image.hasAttribute('mask'),id:mask.id};
+    }
     row.stroke=VectorStroke.read(e,row.stroke);row.canPlaceStroke=VectorStroke.eligible(e);row.effects=VectorEffects.read(e);if(e.dataset.solidFill)row.fill=color(e.dataset.solidFill);return row;});}
 function clone(e){const c=e.cloneNode(true),all=[c,...c.querySelectorAll('*')],ids=new Map();
   for(const n of all){if(n.id){const next='ref'+crypto.randomUUID();ids.set(n.id,next);n.id=next;}if(n.dataset?.vq)n.dataset.vq=String(++serial);if(n.dataset?.layerUid)n.dataset.layerUid=crypto.randomUUID();}
-  for(const n of all)if(n.dataset?.clip&&ids.has(n.dataset.clip))n.dataset.clip=ids.get(n.dataset.clip);
+  for(const n of all){
+    for(const key of ['clip','pixelMask'])if(ids.has(n.dataset?.[key]))n.dataset[key]=ids.get(n.dataset[key]);
+  }
   for(const n of all)for(const a of [...n.attributes]){const v=a.value.replace(/url\(#([^)]*)\)/g,(s,k)=>ids.has(k)?'url(#'+ids.get(k)+')':s);if(v!==a.value)a.value=v;if(a.localName==='href'&&ids.has(v.slice(1))&&v.startsWith('#'))a.value='#'+ids.get(v.slice(1));}return c;}
 function classify(root){
   mount(root);

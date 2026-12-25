@@ -34,7 +34,7 @@ function svgPage(s,project=false){
   for(const style of raw.querySelectorAll('style'))for(const m of style.textContent.matchAll(/@font-face\s*\{\s*font-family:\s*"([\w-]+)";\s*src:\s*url\((data:[\w/+.-]+;base64,[A-Za-z0-9+/=]+)\);?\s*\}/g))embeddedFonts.push('@font-face{font-family:"'+m[1]+'";src:url('+m[2]+');}');
   const declarations=['fill','stroke','stroke-width','letter-spacing','font-kerning','font-size','font-family','font-weight','font-style','opacity','display','clip-path','fill-rule','stroke-linecap','stroke-linejoin','text-anchor','stop-color','stop-opacity'];
   for(const el of raw.querySelectorAll('[style]'))for(const key of declarations){const value=el.style.getPropertyValue(key);if(value)el.setAttribute(key,value);}
-  const safe=DOMPurify.sanitize(M.xml(raw),{USE_PROFILES:{svg:true,svgFilters:true},FORBID_TAGS:['style','a','use-external','foreignObject','animate','set','animateTransform','animateMotion','image-script'],FORBID_ATTR:['style'],ALLOW_DATA_ATTR:project,ADD_ATTR:['data-vq-hidden','data-vq-locked','font-kerning','data-psd-clip-stack','data-psd-clipped','data-psd-base','data-psd-paint','data-psd-alpha','data-corner-radii','data-stroke-position','data-stroke-ink','data-edge-width','data-text-align','data-psd-point','data-paragraph-width','data-paragraph-height','data-paragraph-x','data-paragraph-y','data-line-advance','data-tracking','data-spacing-runs','data-glyph-layout','data-line','data-leading','data-text','data-unicode','data-original-font','data-edit-family','data-vq-fx','data-solid-fill'],ADD_DATA_URI_TAGS:['image']});
+  const safe=DOMPurify.sanitize(M.xml(raw),{USE_PROFILES:{svg:true,svgFilters:true},FORBID_TAGS:['style','a','use-external','foreignObject','animate','set','animateTransform','animateMotion','image-script'],FORBID_ATTR:['style'],ALLOW_DATA_ATTR:project,ADD_ATTR:['data-pixel-resource','data-pixel-mask','mask-type','data-vq-hidden','data-vq-locked','font-kerning','data-psd-clip-stack','data-psd-clipped','data-psd-base','data-psd-paint','data-psd-alpha','data-corner-radii','data-stroke-position','data-stroke-ink','data-edge-width','data-text-align','data-psd-point','data-paragraph-width','data-paragraph-height','data-paragraph-x','data-paragraph-y','data-line-advance','data-tracking','data-spacing-runs','data-glyph-layout','data-line','data-leading','data-text','data-unicode','data-original-font','data-edit-family','data-vq-fx','data-solid-fill'],ADD_DATA_URI_TAGS:['image']});
   const page=M.parse(safe);
   for(const el of [page,...page.querySelectorAll('*')])for(const a of [...el.attributes]){
     if(a.localName==='href'&&!a.value.startsWith('#')&&!/^data:image\/(png|jpeg|webp|gif);base64,/i.test(a.value))el.removeAttributeNode(a);
@@ -91,6 +91,7 @@ async function psdPage(bytes,embedded){
       par.append(stack);
     }
   }
+  const masks=[];
   function layerNode(l){let el;const type=l.text?.text&&TypeSpacing.fromPSD(l.text);
     if(l.children){el=M.make('g',{'data-layer':l.name});layers(l.children,el);}
     else if(l.vectorFill&&(el=VectorShapeFills.importLayer(l,resolution))){/* Editable Photoshop fill and Bézier mask. */}
@@ -120,6 +121,7 @@ async function psdPage(bytes,embedded){
       }
     }else if(l.canvas){el=M.mark(M.make('image',{x:l.left||0,y:l.top||0,width:l.canvas.width,height:l.canvas.height,href:l.canvas.toDataURL()}),'image',l.name);}
     if(el?.localName==='image'&&l.placedLayer)smart.attach(l,el);
+    if(el?.localName==='image'&&l.mask?.canvas)masks.push({image:el,layer:l});
     if(el){if(l.opacity!=null)el.setAttribute('opacity',l.opacity);const fx=VectorEffects.fromPsd(l,mm);if(fx?.gradient&&el.localName==='image')el=VectorEffects.rasterGradient(el,l.fillOpacity??1);const border=l.effects?.stroke?.find(s=>s.enabled!==false&&s.fillType==='color');if(border&&(el.localName==='text'||el.dataset.kind==='image')){if(el.dataset.kind==='image')el=VectorStroke.wrapBitmap(el);const c=border.color||{};const m=el.transform.baseVal.consolidate()?.matrix,scale=m?Math.hypot(m.c,m.d)||1:1;const ink='#'+[c.r,c.g,c.b].map(v=>Math.round(v||0).toString(16).padStart(2,'0')).join('');VectorStroke.store(el,border.position||'center',ink,(border.size?.value??1)/scale);}if(fx&&el.dataset.vq){el.dataset.vqFx=JSON.stringify({...VectorEffects.read(el),...fx});el.dataset.solidFill=el.dataset.solidFill||el.getAttribute('fill')||'#000000';}}
     if(el&&embedded&&l.hidden){
       if(!el.dataset.vq)M.mark(el,'group',l.name);
@@ -130,6 +132,8 @@ async function psdPage(bytes,embedded){
   }
   function pageFor(list,r,name,board){
     const p=M.board((r.right-r.left)*mm,(r.bottom-r.top)*mm,unit),g=M.make('g',{transform:'scale('+mm+') translate('+(-r.left)+' '+(-r.top)+')'});p.append(g);layers(list,g);
+    for(const {image,layer} of masks)PixelMask.fromPSD(p,image,layer);
+    masks.length=0;
     for(const el of p.querySelectorAll('text[data-original-font]'))VectorFonts.include(p,{name:el.dataset.originalFont});
     if(name)Artboards.set(p,{x:r.left*mm+ox,y:r.top*mm+oy,name});p.dataset.psdResolution=resolution;
     if(board){p.dataset.psdBackground=board.backgroundType??1;if(board.color)p.dataset.psdColor=JSON.stringify(board.color);}
@@ -191,7 +195,7 @@ async function pdfOut(pages,withProject=true,kitMarkers){
     await VectorFonts.exportRuns(copy,doc,registered,styles);
     for(const span of copy.querySelectorAll('tspan[data-unicode]'))if(span.dataset.unicode!==span.textContent){span.textContent=span.dataset.unicode;span.setAttribute('font-family','sans-serif');span.style.fontFamily='sans-serif';}
     for(const e of copy.querySelectorAll('text,tspan')){const family=(e.style.fontFamily||e.getAttribute('font-family')||'').replace(/["']/g,'');const local=localFonts.find(f=>f.postscriptName===family||f.family===family);if(local&&!registered.has(family))try{doc.registerFont(family,await(await local.blob()).arrayBuffer());doc.font(family);registered.add(family);}catch{}}
-    await VectorStroke.pdf(root,copy,canvasOf);await pdfAlphaStacks(root,copy);
+    await VectorStroke.pdf(root,copy,canvasOf);await PixelMask.pdf(copy);await pdfAlphaStacks(root,copy);
     SVGtoPDF(doc,M.xml(copy),0,0,{width:w,height:h,assumePt:true,fontCallback:(name,bold,italic,options)=>{const f=name?.replace(/["']/g,'');const cut=styles.get(f);options.fauxBold=bold&&(cut?.weight??400)<600;options.fauxItalic=italic&&cut?.italic!=='italic';return registered.has(f)?f:'VQDefault';},warningCallback:()=>{}});
   }if(withProject){const sourceBytes=new TextEncoder().encode(JSON.stringify({version:1,pdfTextVersion:2,pages:pages.map(M.xml)}));doc.file(sourceBytes.buffer,{name:'vector-workbench.json',type:'application/json',description:'可编辑画板'});}doc.end();return done;
 }
@@ -221,11 +225,14 @@ async function psdLayers(page,ppi,sources,preserveGroups=false){await lib('psd')
     for(const n of M.drawables(work))if(n.dataset.vq!==e.dataset.vq&&!n.closest('[data-vq="'+e.dataset.vq+'"]')&&!n.querySelector('[data-vq="'+e.dataset.vq+'"]'))n.remove();
     const hidden=e.dataset.vqHidden==='1';
     if(hidden)M.find(work,M.id(e)).removeAttribute('display');
+    const maskedImage=PixelMask.picture(M.find(work,M.id(e)));
+    if(PixelMask.resource(work,maskedImage))maskedImage.removeAttribute('mask');
     const vector=VectorShapeFills.exportRect(page,e,ppi),style=VectorEffects.psdStyle(e,work,ppi,!!vector);
     const canvas=await canvasOf(work,w,h),b=M.box(page,e),x=Math.max(0,Math.floor(b.x*scale)-3),y=Math.max(0,Math.floor(b.y*scale)-3),right=Math.min(w,Math.ceil((b.x+b.w)*scale)+3),bottom=Math.min(h,Math.ceil((b.y+b.h)*scale)+3);if(right<=x||bottom<=y)continue;
     const crop=document.createElement('canvas');crop.width=right-x;crop.height=bottom-y;crop.getContext('2d').drawImage(canvas,-x,-y);canvas.width=1;
     const layer={name:e.dataset.name||e.textContent.slice(0,35)||M.names[e.dataset.kind],left:x,top:y,canvas:crop,...style,...vector};
     if(hidden)layer.hidden=true;
+    await PixelMask.toPSD(page,e,layer,scale);
     const placed=SmartObjects.placedLayer(page,e,scale,sources);
     if(placed)layer.placedLayer=placed;
     if(e.dataset.vqLocked==='1')layer.protected={transparency:true,composite:true,position:true};
@@ -265,7 +272,7 @@ async function psdOut(pages,all,sources){
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d'),groups=[];let imageResources;
   for(let i=pages.length-1;i>=0;i--){const page=pages[i];
     const d=await psdLayers(page,ppi,sources),x=xs[i]-ox,y=ys[i]-oy;imageResources=d.imageResources;
-    for(const l of d.children){l.left+=x;l.top+=y;VectorShapeFills.offsetPsd(l,x,y);SmartObjects.offset(l,x,y);if(l.text){l.text.transform[4]+=x;l.text.transform[5]+=y;}}
+    for(const l of d.children){l.left+=x;l.top+=y;if(l.mask){l.mask.left+=x;l.mask.top+=y;}VectorShapeFills.offsetPsd(l,x,y);SmartObjects.offset(l,x,y);if(l.text){l.text.transform[4]+=x;l.text.transform[5]+=y;}}
     const backgroundType=+(page.dataset.psdBackground||1),color=JSON.parse(page.dataset.psdColor||'{"r":255,"g":255,"b":255}');
     if(backgroundType!==3){ctx.fillStyle=backgroundType===2?'black':backgroundType===4?'rgb('+[color.r||0,color.g||0,color.b||0].join(',')+')':'white';ctx.fillRect(x,y,d.width,d.height);}
     ctx.drawImage(d.canvas,x,y);groups.push({name:layout[i].name,opened:true,children:d.children,artboard:{rect:{left:x,top:y,right:x+d.width,bottom:y+d.height},backgroundType,color}});

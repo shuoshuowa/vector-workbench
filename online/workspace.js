@@ -180,6 +180,7 @@
   function sync(){
     const d=doc();body.classList.toggle('starting',!d);save.disabled=!d;
     window.SmartEditor?.sync();
+    window.MaskEditor?.sync();
     placeNewButton(!d);
     if(!d){showPresets();if(body.classList.contains('canvas-focus'))focusBoard(false);}
     if(body.classList.contains('canvas-focus')&&(small()||body.classList.contains('board-overview')))focusBoard(false);

@@ -30,6 +30,7 @@ const VectorDelivery=(()=>{
     function dependencies(node){for(const n of [node,...node.querySelectorAll('*')])for(const attr of n.attributes){
       const refs=[...attr.value.matchAll(/url\(\s*["']?#([^)"'\s]+)["']?\s*\)/g)].map(m=>m[1]);
       if(attr.localName==='href'&&attr.value.startsWith('#'))refs.push(attr.value.slice(1));
+      if(attr.localName==='data-pixel-mask')refs.push(attr.value);
       for(const ref of refs){if(handled.has(ref))continue;handled.add(ref);if(out.getElementById(ref))continue;
         const original=page.getElementById(ref);if(original){const cp=original.cloneNode(true);defs.append(cp);dependencies(cp);}}
     }}dependencies(branch);return out;

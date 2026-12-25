@@ -13,6 +13,8 @@
 | DOMPurify | 清理导入 SVG 的不安全元素 | [cure53/DOMPurify · Apache-2.0 或 MPL-2.0](https://github.com/cure53/DOMPurify) |
 | Noto Sans SC | 可嵌入的中文回退字库 | Noto Sans SC Medium · [随附的 SIL OFL 1.1 与字体版权说明](assets/fonts/OFL.txt) |
 | fflate / fzstd | 读写画板交接包、读取支持的 Illustrator 布局压缩流 | [fflate](https://github.com/101arrowz/fflate)、[fzstd](https://github.com/101arrowz/fzstd)，均为 MIT |
+| U²-Net (U2NETP) | 本机前景识别 | [Xuebin Qin 等作者的原始项目](https://github.com/xuebinqin/U-2-Net) · [Apache-2.0 许可](vendor/cutout/U2Net-LICENSE.txt)。随包模型来自 [rembg 发布的 ONNX 文件](https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx)，SHA-256 为 `309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8`。 |
+| ONNX Runtime Web 1.22.0 | Web Worker 内的 WASM 推理 | [Microsoft ONNX Runtime](https://github.com/microsoft/onnxruntime/tree/v1.22.0) · [MIT 许可](vendor/cutout/ORT-LICENSE.txt) · [第三方声明](vendor/cutout/ORT-ThirdPartyNotices.txt) |
 | Microsoft WebView2 SDK | Windows 便携版的 WinForms 控件与加载器 | [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3650.58)。包内附 SDK 原始 LICENSE 和 NOTICE，运行时由用户系统提供 |
 | Ghostscript WebAssembly | 在独立 Web Worker 中运行 PostScript/EPS 命令行转换 | [发布包 0.0.2](https://www.npmjs.com/package/@jspawn/ghostscript-wasm/v/0.0.2) · [对应构建源码及其上游子模块](https://github.com/jsscheller/ghostscript-wasm/tree/d45193808b707ebefb3df7560586b3d404d64c39) · AGPL-3.0 |
 

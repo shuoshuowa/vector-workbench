@@ -13,7 +13,7 @@ let html=fs.readFileSync(path.join(src,'index.html'),'utf8')
  .replace('将 AI、EPS、PDF 或 PSD 拖到画板上','拖入设计稿、照片或工作台工程。文件在你的浏览器中处理。')
  .replace('accept=".ai,.eps,.pdf,.psd"','accept=".svg,.ai,.eps,.pdf,.psd,.psb,.vqproj,.png,.jpg,.jpeg"')
  .replace('本机工作台','浏览器工作台').replace('id="format"','title="PDF 保留多页；PSD 可选当前或全部画板；Illustrator 画板包可还原排布" id="format"')
- .replace('<script defer src="/screen.js"></script>',['document-fonts','type-spacing','paragraphs','model','smart-objects','aligned-stroke','artboard-model','artboard-formats','psd-shapes','appearance','formats','stack-order','browser-engine','picking','screen','text-controls','canvas-type','text-style','layer-tools','artboard-ui','appearance-ui','board-sampler','corner-panel','page-dock','delivery','export-dialog','workspace','smart-editor'].map(n=>'<script defer src="/'+n+'.js"></script>').join(''))
+ .replace('<script defer src="/screen.js"></script>',['document-fonts','type-spacing','paragraphs','model','smart-objects','pixel-mask','aligned-stroke','artboard-model','artboard-formats','psd-shapes','appearance','formats','stack-order','browser-engine','picking','screen','text-controls','canvas-type','text-style','layer-tools','artboard-ui','appearance-ui','board-sampler','corner-panel','page-dock','delivery','export-dialog','workspace','smart-editor','mask-editor'].map(n=>'<script defer src="/'+n+'.js"></script>').join(''))
  .replace('<div id="upgrade"','<div id="formatNotice" hidden style="padding:5px 12px;font-size:12px;color:#684d20;background:#fff6de">该页含混合模式或透明蒙版，浏览器预览及改动后的输出可能与原稿有差异。</div><div id="upgrade"').replace('<form method="dialog"><button class="primary">关闭','<p>PDF 可在 Illustrator 中继续编辑。支持打开 PDF 兼容 AI。EPS 输出会将文字转为轮廓。PSD 可导出全部原生画板。Shift+O 切换画板工具；在 Illustrator 运行画板包内脚本可还原画板并另存为 AI。</p><p><a href="/licenses/index.html" target="_blank" rel="noopener">版权与第三方许可</a></p><form method="dialog"><button class="primary">关闭');
 html=html.replace('<body>','<body class="starting">');
 fs.writeFileSync(path.join(out,'index.html'),html);
@@ -57,8 +57,8 @@ ui=ui.replace('ai|eps|pdf|psd','ai|eps|pdf|psd|psb|svg|vqproj|png|jpe?g').replac
  .replaceAll('本机工作副本','浏览器工作副本').replaceAll('本机处理','浏览器内处理').replaceAll('正在本机打开','正在打开').replaceAll('Illustrator 可用字体','本机可用字体')
  .replace('img-src data:;','img-src data:; font-src data:;');
 if(ui.includes('127.0.0.1')||ui.includes('fetch(route'))throw Error('在线包仍引用本机服务');
-fs.writeFileSync(path.join(out,'screen.js'),ui);fs.writeFileSync(path.join(out,'screen.css'),fs.readFileSync(path.join(src,'screen.css'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'text-controls.css'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'page-dock.css'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'delivery.css'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'workspace.css'),'utf8'));
-for(const name of ['document-fonts','canvas-type','text-style','layer-tools','artboard-model','artboard-formats','artboard-ui','psd-shapes','appearance','appearance-ui','board-sampler','corner-panel','page-dock','delivery','export-dialog','workspace','smart-editor','aligned-stroke','stack-order','type-spacing','paragraphs','model','smart-objects','formats','browser-engine','picking','text-controls','postscript-worker'])fs.copyFileSync(path.join(__dirname,name+'.js'),path.join(out,name+'.js'));
+fs.writeFileSync(path.join(out,'screen.js'),ui);fs.writeFileSync(path.join(out,'screen.css'),fs.readFileSync(path.join(src,'screen.css'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'text-controls.css'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'page-dock.css'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'delivery.css'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'workspace.css'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'mask-editor.css'),'utf8'));
+for(const name of ['document-fonts','canvas-type','text-style','layer-tools','artboard-model','artboard-formats','artboard-ui','psd-shapes','appearance','appearance-ui','board-sampler','corner-panel','page-dock','delivery','export-dialog','workspace','smart-editor','mask-editor','aligned-stroke','stack-order','type-spacing','paragraphs','model','smart-objects','pixel-mask','formats','browser-engine','picking','text-controls','postscript-worker','cutout-worker'])fs.copyFileSync(path.join(__dirname,name+'.js'),path.join(out,name+'.js'));
 for(const [from,to] of Object.entries({'fzstd/umd/index.js':'fzstd.js','fflate/umd/index.js':'fflate.js','pdfjs-dist/build/pdf.min.js':'pdf.js','pdfjs-dist/build/pdf.worker.min.js':'pdf.worker.js','pdfjs-dist/cmaps':'cmaps','pdfjs-dist/standard_fonts':'standard_fonts','dompurify/dist/purify.min.js':'purify.js','ag-psd/dist/bundle.js':'psd.js','pdfkit/js/pdfkit.standalone.js':'pdfkit.js','svg-to-pdfkit/source.js':'svg-to-pdf.js','@jspawn/ghostscript-wasm/gs.js':'gs.js','@jspawn/ghostscript-wasm/gs.wasm':'gs.wasm'}))fs.cpSync(path.join(modules,from),path.join(lib,to),{recursive:true});
 fs.copyFileSync(path.join(__dirname,'illustrator-layout.jsx'),path.join(out,'illustrator-layout.jsx'));
 // ag-psd already decodes Photoshop's global text-engine cache while reading Txt2.
@@ -86,6 +86,14 @@ fs.copyFileSync(path.join(fonts,'NotoSansSC.ttf'),path.join(lib,'fallback.ttf'))
 fs.copyFileSync(path.join(fonts,'OFL.txt'),path.join(licenses,'NotoSansSC.txt'));
 fs.copyFileSync(path.join(pdfLibDir,'pdf-lib-LICENSE.txt'),path.join(licenses,'pdf-lib.txt'));
 for(const file of ['LICENSE','NOTICE','THIRD_PARTY_NOTICES.md'])fs.copyFileSync(path.join(__dirname,'..',file),path.join(licenses,file+'.txt'));
+const cutout=path.join(__dirname,'..','vendor','cutout');
+for(const name of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']){
+  fs.copyFileSync(path.join(modules,'onnxruntime-web','dist',name),path.join(lib,name));
+}
+fs.copyFileSync(path.join(cutout,'u2netp.onnx'),path.join(lib,'u2netp.onnx'));
+for(const name of ['ORT-LICENSE.txt','ORT-ThirdPartyNotices.txt','U2Net-LICENSE.txt']){
+  fs.copyFileSync(path.join(cutout,name),path.join(licenses,name));
+}
 const packages=['fzstd','fflate','ag-psd','dompurify','pdfkit','pdfjs-dist','svg-to-pdfkit','@jspawn/ghostscript-wasm'];
 for(const pkg of packages){const lic=fs.readdirSync(path.join(modules,pkg)).find(f=>/^licen[cs]e(?:\.\w+)?$/i.test(f));if(lic)fs.copyFileSync(path.join(modules,pkg,lic),path.join(licenses,pkg.split('/').pop()+'.txt'));}
 fs.writeFileSync(path.join(licenses,'index.html'),'<!doctype html><meta charset=utf-8><title>开源组件</title><h1>矢量快改 · 版权与组件许可</h1><p>© 2026 shuoshuowa。原创部分适用 PolyForm Noncommercial 1.0.0。商用请联系 <a href="mailto:shuoshuowa@gmail.com">shuoshuowa@gmail.com</a>。</p>'+fs.readdirSync(licenses).filter(f=>f.endsWith('.txt')).map(f=>'<p><a href="'+f+'">'+f+'</a></p>').join('')+'<p>PostScript 转换器使用独立的 Ghostscript WebAssembly 程序。<a href="https://github.com/jsscheller/ghostscript-wasm/tree/d45193808b707ebefb3df7560586b3d404d64c39">构建脚本与对应源代码</a></p>');

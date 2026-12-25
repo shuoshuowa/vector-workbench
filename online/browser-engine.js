@@ -79,6 +79,15 @@ async function action(a){
   const p=current(),v=p.viewBox.baseVal;M.mount(p);let e=a.id?row(a.id):null;
   if(parents.length&&['pageAdd','pageCopy','pageDelete'].includes(a.kind))throw Error('智能对象内容使用单个画板。');
   switch(a.kind){
+    case 'pixelMask':{
+      const file=files.get(a.asset);
+      try{
+        PixelMask.change(p,e,a.operation,file?await F.dataURL(file):null);
+      }finally{
+        if(a.asset)files.delete(a.asset);
+      }
+      break;
+    }
     case 'smartRecover':{
       const file=files.get(a.asset);
       try{
@@ -126,7 +135,7 @@ async function action(a){
     case 'stroke':{const t=paintTarget(e),m=M.world(p,e);const width=a.width*M.PT/(Math.hypot(m.c,m.d)||1),ink=a.color||t.dataset.strokeInk||t.style.stroke||'#242735';if(VectorStroke.eligible(t)){VectorStroke.store(t,a.position||t.dataset.strokePosition||(getComputedStyle(t).stroke==='none'?'outside':'center'),ink,width,a.enabled);}else{t.style.stroke=a.enabled?ink:'none';t.style.strokeWidth=width+'px';}break;}
     case 'color':{const f=VectorEffects.read(e);if(f){e.dataset.solidFill=a.color;if(f.gradient)VectorEffects.commit(p,e,{...f,gradient:null});}}for(const t of [e,...e.querySelectorAll('tspan')])t.style.fill=a.enabled===false?'none':a.color;break;
     case 'duplicate':{e=shiftUnique(e);M.move(p,e,new DOMMatrix().translate(3,3));break;}
-    case 'delete':e.remove();return [];
+    case 'delete':e.remove();PixelMask.collect(p);return [];
     case 'order':{const nodes=a.ids?.length?a.ids.map(row):[e];VectorStack.reorder(p,nodes,a.direction,a.source?row(a.source):null);return nodes.map(M.id);}
     case 'pageAdd':case 'pageCopy':idx=Artboards.modify(pages,idx,{op:a.kind==='pageAdd'?'add':'duplicate'});current().dataset.layoutEdited='1';return [];
     case 'pageDelete':if(pages.length<=1)throw Error('至少需要一页');pages.splice(idx,1);idx=Math.min(idx,pages.length-1);return [];
@@ -202,5 +211,5 @@ async function request(route,opts={}){
  if(['open','blank','close'].includes(cmd))VectorFonts.retain(pages);
  rev++;render();persist();return state();
 }
-window.VectorBrowser={request,smartCount:id=>SmartObjects.placements(pages,id).length,artboards:boardList,artPreview:i=>new Blob([svgCache.get(pages[i])||M.xml(pages[i])],{type:'image/svg+xml'}),scene:()=>M.scene(current()),sourceHits:(...point)=>M.sourceHits(current(),...point)};
+window.VectorBrowser={request,maskThumbnail:id=>current()?.getElementById(id)?.firstElementChild?.getAttribute('href'),maskSource:id=>PixelMask.source(current(),row(id)),smartCount:id=>SmartObjects.placements(pages,id).length,artboards:boardList,artPreview:i=>new Blob([svgCache.get(pages[i])||M.xml(pages[i])],{type:'image/svg+xml'}),scene:()=>M.scene(current()),sourceHits:(...point)=>M.sourceHits(current(),...point)};
 })();

@@ -8,3 +8,5 @@
 *.pdf binary
 vendor/** linguist-vendored
 assets/fonts/OFL.txt -whitespace
+*.onnx binary
+vendor/cutout/*.txt -whitespace
