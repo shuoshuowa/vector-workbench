@@ -21,15 +21,15 @@
   dialog.id='maskEditor';dialog.setAttribute('aria-labelledby','maskTitle');
   dialog.innerHTML=`
     <div class="mask-head">
-      <h2 id="maskTitle">蒙版画笔</h2>
-      <button id="maskUndo" title="撤销笔画 (Ctrl+Z)" aria-label="撤销笔画">${svg('undo')}</button>
-      <button id="maskRedo" title="重做笔画 (Ctrl+Shift+Z)" aria-label="重做笔画">${svg('redo')}</button>
+      <h2 id="maskTitle">编辑蒙版</h2>
+      <button id="maskUndo" title="撤销 (Ctrl+Z)" aria-label="撤销蒙版操作">${svg('undo')}</button>
+      <button id="maskRedo" title="重做 (Ctrl+Shift+Z)" aria-label="重做蒙版操作">${svg('redo')}</button>
       <button id="maskCancel">取消</button><button id="maskApply" class="primary">应用蒙版</button>
     </div>
     <div class="mask-main">
       <div class="mask-work">
-        <div id="maskViewport" tabindex="0" aria-label="画笔修边区域">
-          <div id="maskPlane"><canvas id="maskCanvas" aria-label="涂抹修改图片蒙版"></canvas><i id="brushRing" hidden></i></div>
+        <div id="maskViewport" tabindex="0" aria-label="蒙版编辑区域">
+          <div id="maskPlane"><canvas id="maskCanvas" aria-label="选择或涂抹图片区域"></canvas><canvas id="maskOutline" aria-hidden="true" hidden></canvas><i id="brushRing" hidden></i></div>
         </div>
         <div class="mask-viewbar">
           <select id="maskView" aria-label="蒙版预览方式">
@@ -44,19 +44,49 @@
         </div>
       </div>
       <div class="mask-inspector">
-        <div class="mask-actions" role="group" aria-label="画笔模式">
+        <div class="mask-tools" role="group" aria-label="蒙版工具">
+          <button data-mask-tool="brush" title="画笔 (B)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 18 3a2 2 0 0 1 3 3l-11 9M9 14c-4-1-5 2-5 4 0 1-1 2-2 3 6 1 11-2 7-7Z"/></svg>画笔</button>
+          <button data-mask-tool="wand" title="魔棒 (W)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 19 12-12 3 3L6 22zM12 10l3 3M6 3v5M3.5 5.5h5M18 2v3m-1.5-1.5h3M20 14v5m-2.5-2.5h5"/></svg>魔棒</button>
+          <button data-mask-tool="rect" title="矩形选框 (M)">${svg('marquee')}矩形</button>
+          <button data-mask-tool="ellipse" title="椭圆选框 (Shift+M)"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="10" ry="8" stroke-dasharray="3 2"/></svg>椭圆</button>
+        </div>
+        <div id="selectionTools" hidden>
+          <div class="mask-actions" role="group" aria-label="选区组合">
+            <button data-selection-op="replace">新选</button>
+            <button data-selection-op="add">加选</button>
+            <button data-selection-op="subtract">减选</button>
+          </div>
+          <div id="wandSettings">
+            <label class="mask-setting">容差 <output id="toleranceValue">28</output><input id="wandTolerance" type="range" min="0" max="255" value="28"></label>
+            <label class="mask-connected"><input id="wandConnected" type="checkbox" checked>只选相连区域</label>
+          </div>
+          <label class="mask-setting">羽化 <output id="featherValue">0 px</output><input id="maskFeather" type="range" min="0" max="20" step=".5" value="0"></label>
+        </div>
+        <div id="brushModes" class="mask-actions" role="group" aria-label="画笔模式">
           <button id="maskErase" aria-pressed="true">隐藏</button>
           <button id="maskRestore" aria-pressed="false">恢复</button>
         </div>
         <div id="brushControls"></div>
-        <div class="mask-actions"><button id="maskInvert" class="outline">反相</button><button id="maskReset" class="outline">全部显示</button></div>
-        <p class="mask-shortcuts">X 切换隐藏与恢复<br>[ 和 ] 调整笔刷大小<br>滚轮缩放，空格拖动画面</p>
+        <div id="selectionActions" hidden>
+          <div class="mask-actions">
+            <button id="hideRegion" class="primary">隐藏选区</button>
+            <button id="restoreRegion" class="outline">恢复选区</button>
+          </div>
+          <div class="mask-actions">
+            <button id="inverseRegion" title="反选 (Ctrl+Shift+I)">反选</button>
+            <button id="clearRegion" title="取消选择 (Ctrl+D)">取消选择</button>
+          </div>
+        </div>
+        <div id="wholeMask" class="mask-actions"><button id="maskInvert" class="outline">反相</button><button id="maskReset" class="outline">全部显示</button></div>
+        <p id="maskHint" class="mask-shortcuts"></p>
         <p id="maskStatus" role="status"></p>
       </div>
     </div>`;
   document.body.append(progress,dialog);
   const viewport=$('maskViewport'),plane=$('maskPlane'),view=$('maskCanvas'),ring=$('brushRing');
   const ctx=view.getContext('2d');
+  const overlay=$('maskOutline');
+  const tools=dialog.querySelectorAll('[data-mask-tool]'),operations=dialog.querySelectorAll('[data-selection-op]');
   let session=null,job=null,mode='erase',space=false,hand=false;
   $('maskGrid').checked=boardPreference('vq-mask-grid','1')==='1';
   $('maskGrid').onchange=()=>{
@@ -88,7 +118,7 @@
     $('maskOptions').hidden=!mask;
     $('gridOption').hidden=!mask;
     $('togglePixelMask').textContent=mask?.enabled?'停用':'启用';
-    $('editPixelMask').textContent=mask?'画笔修边':'添加蒙版';
+    $('editPixelMask').textContent=mask?'精细修边':'添加蒙版';
     $('cutout').textContent=mask?'重新抠图':'一键抠图';
     $('cutout').className=mask?'outline':'primary';
     $('editPixelMask').className=mask?'primary':'outline';
@@ -131,7 +161,7 @@
   }
   progress.querySelector('button').onclick=()=>job?.cancel();
   progress.oncancel=e=>{e.preventDefault();job?.cancel();};
-  function start(action){
+  function start(action,tool='brush'){
     const o=chosen();
     if(!o?.canMask||working||o.locked||o.hidden||!allowLeave())return;
     if(action==='auto'&&o.pixelMask&&!confirm('重新识别主体会替换当前蒙版。是否继续？'))return;
@@ -151,7 +181,7 @@
         const gray=PixelMask.canvas(w,h),g=gray.getContext('2d');
         g.drawImage(result,0,0,w,h);result.close();
         await commit(id,'set',gray);
-        $('message').textContent='已生成图层蒙版，可用「画笔修边」调整';
+        $('message').textContent='已生成图层蒙版，可用魔棒、选框或画笔修边';
         return;
       }
       const alpha=source.mask?PixelMask.alphaCanvas(await VectorFormats.image(source.mask),w,h):PixelMask.canvas(w,h);
@@ -159,10 +189,11 @@
       if(!source.mask){g.fillStyle='white';g.fillRect(0,0,w,h);}
       if(action==='invert'){invert(g,w,h);return commit(id,'set',PixelMask.grayscale(alpha));}
       const base=PixelMask.canvas(w,h);base.getContext('2d').drawImage(alpha,0,0);
-      session={id,img,w,h,base,alpha,g,undo:[],redo:[],zoom:1,gesture:null};
+      session={id,img,w,h,base,alpha,g,undo:[],redo:[],zoom:1,gesture:null,
+        region:null,operation:'replace',revision:0,pending:false,wand:null};
       view.width=w;view.height=h;
       $('maskStatus').textContent=scale<1?'蒙版分辨率 '+w+' × '+h+'，原图保留原尺寸。':'';
-      $('maskView').value='cutout';space=false;setHand(false);setMode('erase');historyUI();
+      $('maskView').value='cutout';space=false;setMode('erase');chooseTool(tool);historyUI();
       dialog.showModal();fit();paint();viewport.focus({preventScroll:true});
     },'inline');
   }
@@ -171,20 +202,33 @@
   $('togglePixelMask').onclick=()=>start('toggle');
   $('removePixelMask').onclick=()=>start('remove');
   $('invertPixelMask').onclick=()=>start('invert');
-  $('editPixelMask').title='蒙版画笔 (B)';
+  $('editPixelMask').title='画笔 B · 魔棒 W · 选框 M';
   document.addEventListener('keydown',e=>{
-    if(e.key.toLowerCase()!=='b'||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||e.repeat||working)return;
+    const key=e.key.toLowerCase();
+    if(!['b','w'].includes(key)||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||e.repeat||working)return;
     if(!chosen()?.canMask||document.querySelector('dialog[open]')||document.body.classList.contains('board-overview'))return;
     if(e.target.closest('input,select,textarea,[contenteditable=true]')||photoTarget||window.BoardSampler?.active)return;
-    e.preventDefault();start('brush');
+    e.preventDefault();start('brush',key==='w'?'wand':'brush');
   });
   function close(){
+    clearTimeout(session?.timer);session?.worker?.terminate();
+    viewport.classList.remove('painting');
+    overlay.width=overlay.height=1;overlay.hidden=true;
     dialog.close();ring.hidden=true;session=null;view.width=view.height=1;
   }
   $('maskCancel').onclick=close;
-  dialog.oncancel=e=>{e.preventDefault();close();};
+  dialog.oncancel=e=>{
+    e.preventDefault();
+    if(working)return;
+    if(session?.region||session?.pending)clearSelection();
+    else close();
+  };
   $('maskApply').onclick=()=>{
-    if(working||!session)return;
+    if(working||!session||session.pending||session.gesture)return;
+    if(session.region&&session.undo.at(-1)?.mode==='select'){
+      $('maskStatus').textContent='选区还没修改蒙版。请先隐藏、恢复或取消选择。';
+      return;
+    }
     const {alpha,id}=session;
     run('正在写入蒙版…',async()=>{
       dialog.inert=true;
@@ -212,6 +256,198 @@
     ctx.restore();view.dataset.preview=kind;
   }
   $('maskView').onchange=()=>paint();
+  function showTools(){
+    const {tool,operation,region,pending}=session,painting=tool==='brush';
+    viewport.dataset.tool=tool;
+    for(const el of tools)el.setAttribute('aria-pressed',el.dataset.maskTool===tool);
+    for(const el of operations)el.setAttribute('aria-pressed',el.dataset.selectionOp===operation);
+    $('brushModes').hidden=$('brushControls').hidden=!painting;
+    $('selectionTools').hidden=painting;
+    $('wandSettings').hidden=tool!=='wand';
+    $('selectionActions').hidden=painting&&!region&&!pending;
+    $('wholeMask').hidden=!!region||pending;
+    for(const id of ['hideRegion','restoreRegion','inverseRegion'])$(id).disabled=!region||pending;
+    $('clearRegion').disabled=!region&&!pending;
+    $('maskApply').disabled=pending;
+    const active=document.activeElement;
+    if(dialog.open&&(!dialog.contains(active)||active.disabled||active.closest('[hidden]')))viewport.focus({preventScroll:true});
+    $('maskHint').textContent=pending?'正在选取相近颜色…':painting?
+      (region?'画笔只影响选区内。Ctrl+D 取消选择。':'[ ] 调整大小，X 切换隐藏和恢复。按住空格拖动画布。'):
+      (tool==='wand'?'点击原图取色，调节容差扩大或缩小范围。':'在图片上拖出选框。')+
+      ' Shift 加选，Alt 减选。Delete 隐藏，Ctrl+D 取消选择。';
+  }
+  function chooseTool(tool){
+    if(session.gesture)return;
+    session.tool=tool;
+    setHand(false);showTools();updateRing();
+  }
+  for(const el of tools)el.onclick=()=>chooseTool(el.dataset.maskTool);
+  for(const el of operations)el.onclick=()=>{session.operation=el.dataset.selectionOp;showTools();};
+  function stopWand(){
+    clearTimeout(session.timer);session.revision++;session.pending=false;session.wand=null;
+  }
+  function selectRegion(bits,sample=null){
+    const s=session;
+    if(!sample)stopWand();
+    if(sample?.change)sample.change.after=bits;
+    else if(bits||s.region){
+      const change={mode:'select',before:s.region,after:bits};
+      record(change);
+      if(sample)sample.change=change;
+    }
+    s.region=bits;
+    $('maskStatus').textContent=bits?'':sample?'没有剩余选区':'';
+    showTools();scheduleOutline();
+  }
+  function clearSelection(){selectRegion(null);}
+  $('clearRegion').onclick=clearSelection;
+  $('inverseRegion').onclick=()=>selectRegion(MaskSelection.inverse(session.region,session.w*session.h));
+  $('maskFeather').oninput=e=>{$('featherValue').value=e.target.value+' px';};
+  function requestWand(delay=0){
+    const s=session;
+    if(!s?.wand)return;
+    clearTimeout(s.timer);
+    const id=++s.revision;
+    s.pending=true;showTools();
+    function failed(){
+      if(session!==s)return;
+      s.worker?.terminate();s.worker=null;
+      stopWand();showTools();
+      $('maskStatus').textContent='魔棒取色失败，请重试或使用选框。';
+    }
+    s.timer=setTimeout(()=>{
+      if(session!==s||id!==s.revision)return;
+      const {w,h,wand:{x,y}}=s;
+      const data={id,w,h,x,y,tolerance:$('wandTolerance').valueAsNumber,connected:$('wandConnected').checked};
+      try{
+        if(!s.worker){
+          const source=PixelMask.canvas(w,h),g=source.getContext('2d');
+          g.drawImage(s.img,0,0,w,h);
+          data.pixels=g.getImageData(0,0,w,h).data;
+          source.width=source.height=1;
+          s.worker=new Worker('/mask-selection.js');
+          s.worker.onerror=failed;
+          s.worker.onmessage=({data:result})=>{
+            if(session!==s||result.id!==s.revision)return;
+            s.pending=false;
+            const sample=s.wand;
+            selectRegion(MaskSelection.combine(sample.previous,result.bits,sample.operation),sample);
+          };
+        }
+        s.worker.postMessage(data,data.pixels?[data.pixels.buffer]:[]);
+      }catch{failed();}
+    },delay);
+  }
+  $('wandTolerance').oninput=e=>{
+    $('toleranceValue').value=e.target.value;
+    requestWand(90);
+  };
+  $('wandConnected').onchange=()=>requestWand();
+
+  // Sample the selection at screen resolution. Even at 3200% zoom the overlay
+  // only needs to cover the part of the image visible inside the viewport.
+  function scheduleOutline(){
+    const s=session;
+    if(!s||s.frame)return;
+    s.frame=requestAnimationFrame(()=>{
+      s.frame=null;
+      if(s===session)outline(s);
+    });
+  }
+  function outline({w,h,region,gesture}){
+    const drag=gesture?.marquee?gesture:null;
+    if(drag?.operation==='replace')region=null;
+    overlay.hidden=true;
+    if(!region&&!drag)return;
+    const area=view.getBoundingClientRect(),box=viewport.getBoundingClientRect(),origin=plane.getBoundingClientRect();
+    const left=Math.max(area.left,box.left),top=Math.max(area.top,box.top);
+    const width=Math.ceil(Math.min(area.right,box.left+viewport.clientWidth)-left);
+    const height=Math.ceil(Math.min(area.bottom,box.top+viewport.clientHeight)-top);
+    if(width<=0||height<=0)return;
+    overlay.width=width;overlay.height=height;
+    overlay.style.left=left-origin.left+'px';overlay.style.top=top-origin.top+'px';
+    const g=overlay.getContext('2d'),dx=area.left-left,dy=area.top-top,sx=area.width/w,sy=area.height/h;
+    if(region){
+      const image=g.createImageData(width,height),data=image.data;
+      const stride=width+2,visible=new Uint8Array(stride*(height+2));
+      const columns=Int32Array.from({length:stride},(_,x)=>Math.floor((x-.5-dx)/sx));
+      for(let y=0;y<height+2;y++){
+        const row=Math.floor((y-.5-dy)/sy);
+        if(row<0||row>=h)continue;
+        for(let x=0;x<stride;x++){
+          const col=columns[x];
+          if(col>=0&&col<w&&MaskSelection.has(region,row*w+col))visible[y*stride+x]=1;
+        }
+      }
+      for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+        const i=(y+1)*stride+x+1,p=(y*width+x)*4;
+        if(!visible[i])continue;
+        if(!visible[i-1]||!visible[i+1]||!visible[i-stride]||!visible[i+stride]){
+          data[p]=data[p+1]=data[p+2]=((x+y)>>2)&1?255:20;data[p+3]=255;
+        }else{
+          data[p]=93;data[p+1]=76;data[p+2]=255;data[p+3]=52;
+        }
+      }
+      g.putImageData(image,0,0);
+    }
+    if(drag){
+      const x=dx+drag.from.x*sx,y=dy+drag.from.y*sy;
+      const a=(drag.to.x-drag.from.x)*sx,b=(drag.to.y-drag.from.y)*sy;
+      g.beginPath();
+      if(drag.ellipse)g.ellipse(x+a/2,y+b/2,Math.abs(a/2),Math.abs(b/2),0,0,2*Math.PI);
+      else g.rect(x,y,a,b);
+      g.fillStyle=drag.operation==='subtract'?'#fa505046':'#5d4cff35';g.fill();
+      g.strokeStyle='white';g.lineWidth=2;g.stroke();g.strokeStyle='#151629';g.lineWidth=1;g.setLineDash([4,4]);g.stroke();
+    }
+    overlay.hidden=false;
+  }
+  viewport.addEventListener('scroll',scheduleOutline);
+  new ResizeObserver(scheduleOutline).observe(viewport);
+  function stencil(region){
+    const {w,h}=session;
+    if(session.stencilRegion!==region){
+      const c=session.stencil??=PixelMask.canvas(w,h),g=c.getContext('2d');
+      const image=g.createImageData(w,h),rgba=new Uint32Array(image.data.buffer);
+      for(let i=0;i<rgba.length;i++)if(MaskSelection.has(region,i))rgba[i]=0xffffffff;
+      g.putImageData(image,0,0);
+      session.stencilRegion=region;
+    }
+    return session.stencil;
+  }
+  function showResult(){
+    if($('maskView').value==='source'){$('maskView').value='cutout';paint();}
+  }
+  // Extend the edge pixels before blurring. Transparent padding would leave
+  // a strip of residual background along the image boundary when erasing.
+  function paintRegion(g,stroke){
+    const source=stencil(stroke.region),{width:w,height:h}=source;
+    g.save();g.globalCompositeOperation=stroke.action==='erase'?'destination-out':'source-over';
+    if(!stroke.feather)g.drawImage(source,0,0);
+    else{
+      const pad=Math.ceil(stroke.feather*3);
+      const padded=PixelMask.canvas(w+2*pad,h+2*pad),edge=padded.getContext('2d');
+      edge.imageSmoothingEnabled=false;
+      edge.drawImage(source,pad,pad);
+      edge.drawImage(source,0,0,1,h,0,pad,pad,h);
+      edge.drawImage(source,w-1,0,1,h,w+pad,pad,pad,h);
+      edge.drawImage(padded,0,pad,padded.width,1,0,0,padded.width,pad);
+      edge.drawImage(padded,0,pad+h-1,padded.width,1,0,pad+h,padded.width,pad);
+      g.filter='blur('+stroke.feather+'px)';
+      g.drawImage(padded,-pad,-pad);
+      padded.width=padded.height=1;
+    }
+    g.restore();
+  }
+  function fillRegion(action){
+    const s=session;
+    if(s.pending||s.gesture||!s.region)return;
+    const stroke={mode:'fill',action,region:s.region,feather:$('maskFeather').valueAsNumber};
+    stopWand();showResult();replay(s.g,stroke);record(stroke);s.region=null;
+    $('maskStatus').textContent='';
+    paint();showTools();scheduleOutline();
+  }
+  $('hideRegion').onclick=()=>fillRegion('erase');
+  $('restoreRegion').onclick=()=>fillRegion('restore');
   function zoom(next,x,y){
     const s=session,box=viewport.getBoundingClientRect(),before=view.getBoundingClientRect();
     x??=box.left+viewport.clientWidth/2;y??=box.top+viewport.clientHeight/2;
@@ -220,7 +456,8 @@
     view.style.width=s.w*s.zoom+'px';view.style.height=s.h*s.zoom+'px';
     const after=view.getBoundingClientRect();
     viewport.scrollLeft+=after.left+u*s.zoom-x;viewport.scrollTop+=after.top+v*s.zoom-y;
-    $('maskFit').textContent=Math.round(s.zoom*100)+'%';ring.hidden=true;
+    $('maskFit').textContent=Math.round(s.zoom*100)+'%';updateRing();
+    scheduleOutline();
   }
   function fit(){
     if(!session)return;
@@ -237,7 +474,7 @@
   };
   function setHand(on){
     hand=on;viewport.classList.toggle('panning',hand||space);
-    $('maskPan').setAttribute('aria-pressed',String(on));ring.hidden=true;
+    $('maskPan').setAttribute('aria-pressed',String(on));updateRing();
   }
   function setMode(next){
     mode=next;setHand(false);
@@ -264,11 +501,23 @@
     const r=stroke.size/2,dx=to.x-from.x,dy=to.y-from.y;
     const steps=Math.max(1,Math.ceil(Math.hypot(dx,dy)/Math.max(1,r*.22)));
     g.save();g.globalCompositeOperation=stroke.mode==='erase'?'destination-out':'source-over';g.globalAlpha=stroke.flow/100;
-    for(let n=1;n<=steps;n++)g.drawImage(stamp,Math.round(from.x+dx*n/steps-r),Math.round(from.y+dy*n/steps-r));
+    const clip=stroke.region?stencil(stroke.region):null;
+    const temp=clip?(session.scratch??=PixelMask.canvas(1,1).getContext('2d')):null;
+    if(temp&&temp.canvas.width!==stroke.size)temp.canvas.width=temp.canvas.height=stroke.size;
+    for(let n=1;n<=steps;n++){
+      const x=Math.round(from.x+dx*n/steps-r),y=Math.round(from.y+dy*n/steps-r);
+      if(temp){
+        temp.globalCompositeOperation='copy';temp.drawImage(stamp,0,0);
+        temp.globalCompositeOperation='destination-in';temp.drawImage(clip,-x,-y);
+      }
+      g.drawImage(temp?.canvas||stamp,x,y);
+    }
     g.restore();
   }
   function replay(g,stroke){
     const {w,h}=session;
+    if(stroke.mode==='select')return;
+    if(stroke.mode==='fill'){paintRegion(g,stroke);return;}
     if(stroke.mode==='invert'){invert(g,w,h);return;}
     if(stroke.mode==='reset'){g.fillStyle='white';g.fillRect(0,0,w,h);return;}
     const stamp=dab(stroke);
@@ -278,9 +527,12 @@
     $('maskUndo').disabled=!session.undo.length;$('maskRedo').disabled=!session.redo.length;
   }
   function record(stroke){
-    const {undo,redo,base}=session;
+    const {undo,redo,base,w,h}=session;
     undo.push(stroke);redo.length=0;
-    if(undo.length>80)replay(base.getContext('2d'),undo.shift());
+    // Keep at most 48 MiB of distinct selection bitsets in undo history.
+    const limit=Math.floor(48*1024*1024/Math.ceil(w*h/8));
+    while(undo.length>80||undo.filter(op=>op.mode==='select').length>=limit)
+      replay(base.getContext('2d'),undo.shift());
     historyUI();
   }
   function rebuild(){
@@ -288,15 +540,26 @@
     g.clearRect(0,0,w,h);g.drawImage(base,0,0);for(const stroke of undo)replay(g,stroke);
     paint();historyUI();
   }
-  $('maskUndo').onclick=()=>{
-    if(!session.undo.length||session.gesture)return;
-    session.redo.push(session.undo.pop());rebuild();
-  };
-  $('maskRedo').onclick=()=>{
-    if(!session.redo.length||session.gesture)return;
-    const stroke=session.redo.pop();session.undo.push(stroke);replay(session.g,stroke);paint();historyUI();
-  };
+  function historyStep(back){
+    const s=session,from=back?s.undo:s.redo,to=back?s.redo:s.undo;
+    if(s.gesture)return;
+    if(s.pending){stopWand();showTools();return;}
+    if(!from.length)return;
+    stopWand();
+    const stroke=from.pop();to.push(stroke);
+    if(stroke.mode==='select')s.region=back?stroke.before:stroke.after;
+    else{
+      if(stroke.mode==='fill')s.region=back?stroke.region:null;
+      if(back)rebuild();
+      else{replay(s.g,stroke);paint();}
+    }
+    $('maskStatus').textContent='';
+    showTools();historyUI();scheduleOutline();
+  }
+  $('maskUndo').onclick=()=>historyStep(true);
+  $('maskRedo').onclick=()=>historyStep(false);
   for(const [id,op] of [['maskInvert','invert'],['maskReset','reset']])$(id).onclick=()=>{
+    stopWand();showResult();
     const stroke={mode:op};replay(session.g,stroke);record(stroke);paint();
   };
   function position(e){
@@ -311,55 +574,91 @@
     paint([Math.floor(Math.min(to.x,from.x)-pad),Math.floor(Math.min(to.y,from.y)-pad),
       Math.ceil(Math.abs(to.x-from.x)+pad*2+1),Math.ceil(Math.abs(to.y-from.y)+pad*2+1)]);
   }
+  function updateRing(e){
+    if(!session)return;
+    if(e)session.pointer={x:e.clientX,y:e.clientY,touch:e.pointerType==='touch'};
+    const {pointer,tool,gesture,zoom}=session;
+    ring.hidden=true;
+    if(!pointer||pointer.touch||tool!=='brush'||hand||space||gesture?.pan)return;
+    const area=view.getBoundingClientRect();
+    if(pointer.x<area.left||pointer.x>=area.right||pointer.y<area.top||pointer.y>=area.bottom)return;
+    const bounds=plane.getBoundingClientRect();
+    ring.style.left=pointer.x-bounds.left+'px';ring.style.top=pointer.y-bounds.top+'px';
+    ring.style.width=ring.style.height=brush.size*zoom+'px';ring.hidden=false;
+  }
   viewport.onpointerdown=e=>{
-    if(session.gesture||e.button>1)return;
+    const s=session;
+    if(!s||s.gesture||e.button>1)return;
     const pan=hand||space||e.button===1;
-    if(!pan&&e.target!==view)return;
-    e.preventDefault();viewport.focus({preventScroll:true});viewport.setPointerCapture(e.pointerId);
-    if(pan)session.gesture={id:e.pointerId,x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};
-    else{
-      if($('maskView').value==='source'){$('maskView').value='cutout';paint();}
-      const stroke={...brush,mode:e.altKey?(mode==='erase'?'restore':'erase'):mode,points:[]};
-      session.gesture={id:e.pointerId,stroke,stamp:dab(stroke)};draw(e);
+    const shape=s.tool==='rect'||s.tool==='ellipse';
+    if(!pan&&(s.pending||(e.target!==view&&!(shape&&e.target===plane))))return;
+    e.preventDefault();viewport.focus({preventScroll:true});
+    const operation=e.altKey?'subtract':e.shiftKey?'add':s.operation,from=position(e);
+    if(!pan&&s.tool==='wand'){
+      s.wand={x:Math.min(s.w-1,Math.max(0,Math.floor(from.x))),y:Math.min(s.h-1,Math.max(0,Math.floor(from.y))),
+        operation,previous:s.region};
+      requestWand();return;
     }
+    viewport.setPointerCapture(e.pointerId);
+    if(pan)s.gesture={pan:true,id:e.pointerId,x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};
+    else if(s.tool!=='brush'){
+      s.gesture={id:e.pointerId,marquee:true,from,to:from,operation,ellipse:s.tool==='ellipse'};
+    }else{
+      stopWand();showResult();$('maskStatus').textContent='';
+      const stroke={...brush,mode:e.altKey?(mode==='erase'?'restore':'erase'):mode,points:[],region:s.region};
+      s.gesture={id:e.pointerId,stroke,stamp:dab(stroke)};
+      viewport.classList.add('painting');draw(e);
+    }
+    updateRing(e);
   };
   viewport.onpointermove=e=>{
-    const gesture=session.gesture;
+    const gesture=session?.gesture;
     if(gesture&&gesture.id!==e.pointerId)return;
-    if(gesture&&!gesture.stroke){
+    updateRing(e);
+    if(gesture?.pan){
       viewport.scrollLeft=gesture.left+gesture.x-e.clientX;viewport.scrollTop=gesture.top+gesture.y-e.clientY;return;
     }
-    if(gesture)draw(e);
-    const bounds=plane.getBoundingClientRect();
-    ring.hidden=space||hand||e.pointerType==='touch'||(!gesture&&e.target!==view);
-    ring.style.left=e.clientX-bounds.left+'px';ring.style.top=e.clientY-bounds.top+'px';
-    ring.style.width=ring.style.height=brush.size*session.zoom+'px';
+    if(gesture?.marquee){gesture.to=position(e);scheduleOutline();}
+    if(gesture?.stroke)draw(e);
   };
   function end(e){
     const gesture=session?.gesture;
     if(!gesture||gesture.id!==e.pointerId)return;
     if(gesture.stroke){
-      if(e.type==='pointerup')draw(e);
-      record(gesture.stroke);
+      if(e.type==='pointerup'){draw(e);record(gesture.stroke);}
+      else rebuild();
+    }else if(gesture.marquee&&e.type==='pointerup'){
+      const {w,h,region}=session;
+      const shape=MaskSelection.marquee(w,h,gesture.from,position(e),gesture.ellipse);
+      selectRegion(MaskSelection.combine(region,shape,gesture.operation));
     }
-    session.gesture=null;ring.hidden=true;
+    session.gesture=null;viewport.classList.remove('painting');updateRing(e);scheduleOutline();
   }
   viewport.onpointerup=viewport.onpointercancel=viewport.onlostpointercapture=end;
-  viewport.onpointerleave=()=>{ring.hidden=true;};
-  dialog.onkeydown=e=>{
-    if(e.isComposing)return;
+  viewport.onpointerleave=()=>{if(session)session.pointer=null;ring.hidden=true;};
+  window.addEventListener('keydown',e=>{
+    if(!dialog.open||!session||working||e.isComposing)return;
     const key=e.key.toLowerCase(),cmd=e.ctrlKey||e.metaKey;
+    if(session.gesture){
+      if(key==='escape')viewport.releasePointerCapture(session.gesture.id);
+      e.preventDefault();e.stopPropagation();return;
+    }
     if(cmd&&key==='s'){if(!e.repeat)$('maskApply').click();}
     else if(cmd&&key==='z')(e.shiftKey?$('maskRedo'):$('maskUndo')).click();
     else if(cmd&&key==='y')$('maskRedo').click();
-    else if(!cmd&&key==='x')setMode(mode==='erase'?'restore':'erase');
+    else if(cmd&&key==='d')clearSelection();
+    else if(cmd&&e.shiftKey&&key==='i')$('inverseRegion').click();
+    else if(!cmd&&!e.altKey&&['w','b','m'].includes(key))
+      chooseTool(key==='w'?'wand':key==='b'?'brush':e.shiftKey?'ellipse':'rect');
+    else if(!cmd&&(key==='delete'||key==='backspace'))fillRegion('erase');
+    else if(!cmd&&key==='x'){chooseTool('brush');setMode(mode==='erase'?'restore':'erase');}
     else if(!cmd&&(key==='['||key===']')){
       const size=$('brush-size');
       size.value=brush.size+(key==='['?-1:1)*Math.max(1,Math.round(brush.size*.15));size.oninput();
     }else if(key===' '&&!e.target.closest('select,input,button:focus-visible')){space=true;setHand(hand);}
     else return;
     e.preventDefault();e.stopPropagation();
-  };
+  },true);
   dialog.onkeyup=e=>{if(e.key===' '){space=false;setHand(hand);}};
   window.addEventListener('blur',()=>{if(session){space=false;setHand(hand);}});
   window.MaskEditor={inspect,appendThumbnail,sync};
