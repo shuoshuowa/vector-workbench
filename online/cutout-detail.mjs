@@ -1,3 +1,5 @@
+import {adjustEdges} from './mask-edges.mjs';
+
 // Work in mask pixels, never on the document or the original layer.
 const distance=(rgb,p,r,g,b)=>Math.max(Math.abs(rgb[p]-r),Math.abs(rgb[p+1]-g),Math.abs(rgb[p+2]-b));
 const clamp=v=>Math.max(0,Math.min(1,v));
@@ -126,51 +128,14 @@ function clearChannels(rgb,alpha,w,h){
   for(let i=0;i<alpha.length;i++)if(seen[i])alpha[i]=0;
 }
 
-// Resolve mixed pixels against nearby foreground/background colors. Restrict
-// corrections to the uncertain band and avoid sharpening low-contrast edges.
-function edgeMatte(rgb,alpha,w,h){
-  const result=new Uint8ClampedArray(alpha.length);
-  const radius=Math.max(2,Math.ceil(Math.max(w,h)/512));
-  const offsets=[];
-  for(const step of [1,radius,radius*2]){
-    for(let dy=-step;dy<=step;dy+=step)for(let dx=-step;dx<=step;dx+=step)
-      if(dx||dy)offsets.push([dx,dy,dy*w+dx]);
-  }
-  for(let i=0;i<alpha.length;i++){
-    const a=alpha[i];
-    if(a<=7)continue;
-    if(a>=248){result[i]=255;continue;}
-    const x=i%w,y=(i-x)/w;
-    let fg=-1,bg=-1;
-    for(const [dx,dy,shift] of offsets){
-      if(x+dx<0||x+dx>=w||y+dy<0||y+dy>=h)continue;
-      const j=i+shift;
-      if(alpha[j]<20&&bg<0)bg=j*4;
-      if(alpha[j]>235&&fg<0)fg=j*4;
-      if(fg>=0&&bg>=0)break;
-    }
-    let coverage=clamp((a-10)/235);
-    if(bg>=0&&fg>=0){
-      let dot=0,norm=0,mag=0;
-      for(let c=0;c<3;c++){
-        const v=rgb[fg+c]-rgb[bg+c],d=rgb[i*4+c]-rgb[bg+c];
-        dot+=v*d;norm+=v*v;mag+=d*d;
-      }
-      if(norm>400){
-        const trust=clamp((norm-400)/2400)*clamp(1-(mag-dot*dot/norm)/1250);
-        const fit=clamp(dot/norm);
-        // Limit the pull of a misleading reflection on polished metal.
-        coverage+=trust*.9*Math.max(-.55,Math.min(.55,fit-coverage));
-      }
-    }
-    result[i]=255*clamp((coverage-.04)/.92);
-  }
-  return result;
-}
-
 export function refineDetail(rgb,alpha,w,h){
   const color=backdrop(rgb,alpha,w,h);
-  if(color)studio(rgb,alpha,w,h,color);
-  else clearChannels(rgb,alpha,w,h);
-  return edgeMatte(rgb,alpha,w,h);
+  if(color){
+    studio(rgb,alpha,w,h,color);
+    // The measured studio key already locates the contour. A fixed inward
+    // offset here would shorten wires and shrink crisp, axis-aligned shapes.
+    return adjustEdges(rgb,alpha,w,h,{smooth:75,clean:100,trim:0});
+  }
+  clearChannels(rgb,alpha,w,h);
+  return adjustEdges(rgb,alpha,w,h);
 }

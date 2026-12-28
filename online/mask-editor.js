@@ -54,6 +54,19 @@
           <button data-mask-tool="wand" title="魔棒 (W)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 19 12-12 3 3L6 22zM12 10l3 3M6 3v5M3.5 5.5h5M18 2v3m-1.5-1.5h3M20 14v5m-2.5-2.5h5"/></svg>魔棒</button>
           <button data-mask-tool="rect" title="矩形选框 (M)">${svg('marquee')}矩形</button>
           <button data-mask-tool="ellipse" title="椭圆选框 (Shift+M)"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="10" ry="8" stroke-dasharray="3 2"/></svg>椭圆</button>
+          <button data-mask-tool="edge" title="净边，调整白边、毛边和锯齿 (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20C3 6 16 18 16 4M6 22c0-10 13 0 13-14M6 3v6M3 6h6"/></svg>净边</button>
+        </div>
+        <div id="edgeControls" hidden>
+          <div>
+            <label class="mask-setting">去白边<output id="cleanValue"></output><input type="range" min="0" max="100" value="90" id="edgeClean"></label>
+            <label class="mask-setting">平滑<output id="smoothValue"></output><input type="range" min="0" max="100" value="85" id="edgeSmooth"></label>
+            <label class="mask-setting">收边<output id="trimValue"></output><input type="range" min="0" max="2" step="0.05" value="0.30" id="edgeTrim"></label>
+          </div>
+          <div>
+            <button id="edgeCompare" class="outline" aria-pressed="false">按住看调整前</button>
+            <div class="mask-actions"><button id="edgeDiscard">取消调整</button><button id="edgeKeep" class="primary">保留调整</button></div>
+            <p id="edgeState" role="status"></p>
+          </div>
         </div>
         <div id="selectionTools" hidden>
           <div class="mask-actions" role="group" aria-label="选区组合">
@@ -98,7 +111,7 @@
   function chooseQuality(value){
     quality=value==='fast'?'fast':'detail';
     for(const button of qualityButtons)button.setAttribute('aria-pressed',button.dataset.quality===quality);
-    $('cutoutInfo').textContent=quality==='detail'?'1024 px 识别 · 首次加载约 47 MB':'320 px 识别 · 适合快速预览';
+    $('cutoutInfo').textContent=quality==='detail'?'自动净边 · 首次加载约 47 MB':'320 px 识别 · 适合快速预览';
   }
   const compact=matchMedia('(max-width: 720px)').matches||navigator.deviceMemory<=4;
   chooseQuality(boardPreference('vq-cutout-quality',compact?'fast':'detail'));
@@ -206,7 +219,7 @@
         const gray=PixelMask.canvas(w,h),g=gray.getContext('2d');
         g.drawImage(result,0,0,w,h);result.close();
         await commit(id,'set',gray);
-        $('message').textContent='已生成图层蒙版，可用魔棒、选框或画笔修边';
+        $('message').textContent=quality==='detail'?'已自动净边，可在「精细修边」里调整边缘':'已生成图层蒙版，可用魔棒、选框或画笔修边';
         return;
       }
       const alpha=source.mask?PixelMask.alphaCanvas(await VectorFormats.image(source.mask),w,h):PixelMask.canvas(w,h);
@@ -227,7 +240,7 @@
   $('togglePixelMask').onclick=()=>start('toggle');
   $('removePixelMask').onclick=()=>start('remove');
   $('invertPixelMask').onclick=()=>start('invert');
-  $('editPixelMask').title='画笔 B · 魔棒 W · 选框 M';
+  $('editPixelMask').title='画笔 B · 魔棒 W · 选框 M · 净边 E';
   document.addEventListener('keydown',e=>{
     const key=e.key.toLowerCase();
     if(!['b','w'].includes(key)||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||e.repeat||working)return;
@@ -237,6 +250,7 @@
   });
   function close(){
     clearTimeout(session?.timer);session?.worker?.terminate();
+    session?.edge?.worker.terminate();
     viewport.classList.remove('painting');
     overlay.width=overlay.height=1;overlay.hidden=true;
     dialog.close();ring.hidden=true;session=null;view.width=view.height=1;
@@ -245,11 +259,13 @@
   dialog.oncancel=e=>{
     e.preventDefault();
     if(working)return;
+    if(session?.edge){finishEdge(false);return;}
     if(session?.region||session?.pending)clearSelection();
     else close();
   };
   $('maskApply').onclick=()=>{
     if(working||!session||session.pending||session.gesture)return;
+    if(session.edge&&!finishEdge(true))return;
     if(session.region&&session.undo.at(-1)?.mode==='select'){
       $('maskStatus').textContent='选区还没修改蒙版。请先隐藏、恢复或取消选择。';
       return;
@@ -264,7 +280,8 @@
   };
 
   function paint(rect){
-    const {img,w,h,alpha}=session;
+    const {img,w,h,edge}=session;
+    const alpha=edge?.result&&!edge.compare?edge.preview:session.alpha;
     const [x,y,width,height]=rect||[0,0,w,h];
     ctx.save();ctx.beginPath();ctx.rect(x,y,width,height);ctx.clip();ctx.clearRect(x,y,width,height);
     const kind=$('maskView').value;
@@ -282,27 +299,32 @@
   }
   $('maskView').onchange=()=>paint();
   function showTools(){
-    const {tool,operation,region,pending}=session,painting=tool==='brush';
+    const {tool,operation,region,pending,edge}=session,painting=tool==='brush';
     viewport.dataset.tool=tool;
     for(const el of tools)el.setAttribute('aria-pressed',el.dataset.maskTool===tool);
     for(const el of operations)el.setAttribute('aria-pressed',el.dataset.selectionOp===operation);
     $('brushModes').hidden=$('brushControls').hidden=!painting;
-    $('selectionTools').hidden=painting;
+    $('edgeControls').hidden=!edge;
+    $('selectionTools').hidden=painting||!!edge;
     $('wandSettings').hidden=tool!=='wand';
-    $('selectionActions').hidden=painting&&!region&&!pending;
-    $('wholeMask').hidden=!!region||pending;
+    $('selectionActions').hidden=!!edge||(painting&&!region&&!pending);
+    $('wholeMask').hidden=!!region||pending||!!edge;
     for(const id of ['hideRegion','restoreRegion','inverseRegion'])$(id).disabled=!region||pending;
     $('clearRegion').disabled=!region&&!pending;
-    $('maskApply').disabled=pending;
+    $('maskApply').disabled=pending||!!edge?.busy;
     const active=document.activeElement;
     if(dialog.open&&(!dialog.contains(active)||active.disabled||active.closest('[hidden]')))viewport.focus({preventScroll:true});
-    $('maskHint').textContent=pending?'正在选取相近颜色…':painting?
+    $('maskHint').textContent=edge?
+      (region?'仅调整选区内的边缘。':'')+'用黑底检查白边，白底检查暗边。细小零件建议少量收边。':
+      pending?'正在选取相近颜色…':painting?
       (region?'画笔只影响选区内。Ctrl+D 取消选择。':'[ ] 调整大小，X 切换隐藏和恢复。按住空格拖动画布。'):
       (tool==='wand'?'点击原图取色，调节容差扩大或缩小范围。':'在图片上拖出选框。')+
       ' Shift 加选，Alt 减选。Delete 隐藏，Ctrl+D 取消选择。';
   }
   function chooseTool(tool){
-    if(session.gesture)return;
+    if(session.gesture||session.pending)return;
+    if(session.edge&&(tool==='edge'||!finishEdge(true)))return;
+    if(tool==='edge'){startEdge();return;}
     session.tool=tool;
     setHand(false);showTools();updateRing();
   }
@@ -311,6 +333,109 @@
   function stopWand(){
     clearTimeout(session.timer);session.revision++;session.pending=false;session.wand=null;
   }
+  // An edge adjustment always reads the same starting mask. Preview changes
+  // never accumulate, and one confirmed adjustment creates one history step.
+  function putCoverage(g,coverage){
+    const {w,h}=session,pixels=g.createImageData(w,h);
+    const rgba=new Uint32Array(pixels.data.buffer);
+    for(let i=0;i<coverage.length;i++)rgba[i]=0x00ffffff|(coverage[i]<<24);
+    g.putImageData(pixels,0,0);
+  }
+  function edgeOptions(){
+    const smooth=$('edgeSmooth').valueAsNumber,trim=$('edgeTrim').valueAsNumber,clean=$('edgeClean').valueAsNumber;
+    $('cleanValue').value=clean+'%';$('smoothValue').value=smooth+'%';$('trimValue').value=trim.toFixed(2)+' px';
+    return {smooth,trim,clean};
+  }
+  function edgeUI(edge){
+    $('maskApply').disabled=$('edgeKeep').disabled=edge.busy;
+    $('edgeCompare').disabled=!edge.result;
+    $('edgeCompare').setAttribute('aria-pressed',edge.compare);
+    $('edgeState').textContent=edge.busy?'正在计算边缘…':edge.compare?'调整前':edge.changed?
+      (session.region?'选区内预览':'调整后'):'当前范围内没有可调整的边缘';
+  }
+  function startEdge(){
+    const s=session,{w,h}=s;
+    stopWand();
+    s.worker?.terminate();s.worker=null;
+    const previous=s.tool,previousView=$('maskView').value;
+    const fail=()=>{
+      if(session!==s||s.edge!==edge)return;
+      finishEdge(false);$('maskStatus').textContent='无法预览净边，请重试或使用画笔。';
+    };
+    let edge;
+    try{
+      const worker=new Worker('/mask-edges.mjs',{type:'module'});
+      edge=s.edge={worker,previous,previousView,preview:PixelMask.canvas(w,h),busy:true,compare:false,id:1};
+      s.tool='edge';setHand(false);
+      if(!['light','dark'].includes(previousView))$('maskView').value='dark';
+      $('maskStatus').textContent='';
+      showTools();historyUI();edgeUI(edge);scheduleOutline();paint();
+      const rgbCanvas=PixelMask.canvas(w,h),g=rgbCanvas.getContext('2d');
+      g.fillStyle='white';g.fillRect(0,0,w,h);g.drawImage(s.img,0,0,w,h);
+      const rgb=g.getImageData(0,0,w,h).data;
+      rgbCanvas.width=rgbCanvas.height=1;
+      const data=s.g.getImageData(0,0,w,h).data;
+      const alpha=new Uint8ClampedArray(w*h);
+      for(let i=0;i<alpha.length;i++)alpha[i]=data[i*4+3];
+      worker.onerror=fail;
+      worker.onmessage=({data})=>{
+        if(s!==session||s.edge!==edge)return;
+        if(data.id!==edge.id){
+          worker.postMessage({id:edge.id,options:edgeOptions()});return;
+        }
+        const {result}=data;
+        let changed=false;
+        for(let i=0;i<result.length;i++){
+          if(s.region&&!MaskSelection.has(s.region,i))result[i]=alpha[i];
+          if(result[i]!==alpha[i])changed=true;
+        }
+        edge.changed=changed;edge.busy=false;edge.result=result;
+        putCoverage(edge.preview.getContext('2d'),result);
+        edgeUI(edge);paint();
+      };
+      worker.postMessage({source:{rgb,alpha,w,h},id:edge.id,options:edgeOptions()},[rgb.buffer]);
+    }catch{
+      if(edge)fail();
+      else $('maskStatus').textContent='净边工具加载失败，请刷新后重试。';
+    }
+  }
+  function scheduleEdge(){
+    const edge=session?.edge;
+    if(!edge)return;
+    const options=edgeOptions();
+    edge.id++;
+    if(!edge.busy)edge.worker.postMessage({id:edge.id,options});
+    edge.busy=true;edgeUI(edge);
+  }
+  for(const id of ['edgeSmooth','edgeTrim','edgeClean'])$(id).oninput=scheduleEdge;
+  function compareEdge(on){
+    const edge=session?.edge;
+    if(!edge||edge.compare===on)return;
+    edge.compare=on;edgeUI(edge);paint();
+  }
+  const comparison=$('edgeCompare');
+  comparison.onpointerdown=e=>{
+    e.preventDefault();comparison.setPointerCapture(e.pointerId);compareEdge(true);
+  };
+  comparison.onpointerup=comparison.onpointercancel=comparison.onlostpointercapture=comparison.onblur=()=>compareEdge(false);
+  comparison.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();compareEdge(true);}};
+  comparison.onkeyup=()=>compareEdge(false);
+  function finishEdge(keep){
+    const s=session,edge=s.edge;
+    if(!edge||s.gesture||(keep&&edge.busy))return false;
+    edge.worker.terminate();
+    s.edge=null;s.tool=edge.previous;
+    if(keep&&edge.changed){
+      putCoverage(s.g,edge.result);
+      record({mode:'edges',coverage:edge.result});
+    }
+    edge.preview.width=edge.preview.height=1;
+    $('maskView').value=edge.previousView;
+    showTools();historyUI();scheduleOutline();paint();
+    return true;
+  }
+  $('edgeKeep').onclick=()=>finishEdge(true);
+  $('edgeDiscard').onclick=()=>finishEdge(false);
   function selectRegion(bits,sample=null){
     const s=session;
     if(!sample)stopWand();
@@ -383,7 +508,7 @@
     const drag=gesture?.marquee?gesture:null;
     if(drag?.operation==='replace')region=null;
     overlay.hidden=true;
-    if(!region&&!drag)return;
+    if(session.edge||(!region&&!drag))return;
     const area=view.getBoundingClientRect(),box=viewport.getBoundingClientRect(),origin=plane.getBoundingClientRect();
     const left=Math.max(area.left,box.left),top=Math.max(area.top,box.top);
     const width=Math.ceil(Math.min(area.right,box.left+viewport.clientWidth)-left);
@@ -541,6 +666,7 @@
   }
   function replay(g,stroke){
     const {w,h}=session;
+    if(stroke.mode==='edges'){putCoverage(g,stroke.coverage);return;}
     if(stroke.mode==='select')return;
     if(stroke.mode==='fill'){paintRegion(g,stroke);return;}
     if(stroke.mode==='invert'){invert(g,w,h);return;}
@@ -549,14 +675,13 @@
     stroke.points.forEach((point,i)=>line(g,stroke,stroke.points[i-1]||point,point,stamp));
   }
   function historyUI(){
-    $('maskUndo').disabled=!session.undo.length;$('maskRedo').disabled=!session.redo.length;
+    $('maskUndo').disabled=!session.edge&&!session.undo.length;$('maskRedo').disabled=!!session.edge||!session.redo.length;
   }
   function record(stroke){
     const {undo,redo,base,w,h}=session;
     undo.push(stroke);redo.length=0;
-    // Keep at most 48 MiB of distinct selection bitsets in undo history.
-    const limit=Math.floor(48*1024*1024/Math.ceil(w*h/8));
-    while(undo.length>80||undo.filter(op=>op.mode==='select').length>=limit)
+    const bytes=op=>op.coverage?.byteLength||(op.mode==='select'?Math.ceil(w*h/8):0);
+    while(undo.length>80||undo.reduce((n,op)=>n+bytes(op),0)>48*1024*1024)
       replay(base.getContext('2d'),undo.shift());
     historyUI();
   }
@@ -568,6 +693,7 @@
   function historyStep(back){
     const s=session,from=back?s.undo:s.redo,to=back?s.redo:s.undo;
     if(s.gesture)return;
+    if(s.edge){finishEdge(false);return;}
     if(s.pending){stopWand();showTools();return;}
     if(!from.length)return;
     stopWand();
@@ -614,7 +740,7 @@
   viewport.onpointerdown=e=>{
     const s=session;
     if(!s||s.gesture||e.button>1)return;
-    const pan=hand||space||e.button===1;
+    const pan=hand||space||e.button===1||!!s.edge;
     const shape=s.tool==='rect'||s.tool==='ellipse';
     if(!pan&&(s.pending||(e.target!==view&&!(shape&&e.target===plane))))return;
     e.preventDefault();viewport.focus({preventScroll:true});
@@ -671,10 +797,14 @@
     if(cmd&&key==='s'){if(!e.repeat)$('maskApply').click();}
     else if(cmd&&key==='z')(e.shiftKey?$('maskRedo'):$('maskUndo')).click();
     else if(cmd&&key==='y')$('maskRedo').click();
+    else if(!cmd&&!e.altKey&&['w','b','m','e'].includes(key))
+      chooseTool(key==='w'?'wand':key==='b'?'brush':key==='e'?'edge':e.shiftKey?'ellipse':'rect');
+    else if(session.edge){
+      if(cmd&&key==='d'||key==='delete'||key==='backspace')e.preventDefault();
+      return;
+    }
     else if(cmd&&key==='d')clearSelection();
     else if(cmd&&e.shiftKey&&key==='i')$('inverseRegion').click();
-    else if(!cmd&&!e.altKey&&['w','b','m'].includes(key))
-      chooseTool(key==='w'?'wand':key==='b'?'brush':e.shiftKey?'ellipse':'rect');
     else if(!cmd&&(key==='delete'||key==='backspace'))fillRegion('erase');
     else if(!cmd&&key==='x'){chooseTool('brush');setMode(mode==='erase'?'restore':'erase');}
     else if(!cmd&&(key==='['||key===']')){
@@ -685,7 +815,7 @@
     e.preventDefault();e.stopPropagation();
   },true);
   dialog.onkeyup=e=>{if(e.key===' '){space=false;setHand(hand);}};
-  window.addEventListener('blur',()=>{if(session){space=false;setHand(hand);}});
+  window.addEventListener('blur',()=>{if(session){space=false;setHand(hand);compareEdge(false);}});
   window.MaskEditor={inspect,appendThumbnail,sync};
   sync();
   if(chosen())inspect(chosen());

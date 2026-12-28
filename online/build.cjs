@@ -88,6 +88,7 @@ fs.copyFileSync(path.join(pdfLibDir,'pdf-lib-LICENSE.txt'),path.join(licenses,'p
 for(const file of ['LICENSE','NOTICE','THIRD_PARTY_NOTICES.md'])fs.copyFileSync(path.join(__dirname,'..',file),path.join(licenses,file+'.txt'));
 const cutout=path.join(__dirname,'..','vendor','cutout');
 fs.copyFileSync(path.join(__dirname,'cutout-detail.mjs'),path.join(out,'cutout-detail.mjs'));
+fs.copyFileSync(path.join(__dirname,'mask-edges.mjs'),path.join(out,'mask-edges.mjs'));
 for(const name of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']){
   fs.copyFileSync(path.join(modules,'onnxruntime-web','dist',name),path.join(lib,name));
 }
