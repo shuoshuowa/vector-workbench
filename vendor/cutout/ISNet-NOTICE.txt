@@ -1,0 +1,15 @@
+IS-Net (general use)
+Xuebin Qin, Hang Dai, Xiaobin Hu, Deng-Ping Fan, Ling Shao, Luc Van Gool.
+Highly Accurate Dichotomous Image Segmentation, ECCV 2022.
+https://github.com/xuebinqin/DIS
+Apache License 2.0, reproduced in ISNet-LICENSE.txt.
+
+Source ONNX weights distributed by rembg
+https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx
+SHA-256 60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a
+
+Modified for Vector Workbench by removing auxiliary outputs and storing
+large convolution kernels in per-channel signed int8 form. Inference uses
+float32. See online/tools/prepare-isnet.py in the source distribution.
+The resulting file is served in three parts and reassembled locally.
+SHA-256 292a21495cd0d4653387f29d0d878ab4000acd03d901de305ef55c3c48e7ff43

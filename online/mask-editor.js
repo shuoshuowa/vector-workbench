@@ -3,6 +3,11 @@
   panel.id='pixelMaskBox';panel.hidden=true;
   panel.innerHTML=`
     <h3>图层蒙版 <small id="pixelMaskState"></small></h3>
+    <div class="mask-actions" id="cutoutQuality" role="group" aria-label="抠图精度">
+      <button data-quality="fast" title="轻量模型，适合快速预览">快速</button>
+      <button data-quality="detail" title="高分辨率识别，并根据原图颜色修整边缘">精细</button>
+    </div>
+    <p id="cutoutInfo"></p>
     <div class="mask-actions">
       <button id="cutout" class="primary">一键抠图</button>
       <button id="editPixelMask" class="outline">添加蒙版</button>
@@ -88,6 +93,19 @@
   const overlay=$('maskOutline');
   const tools=dialog.querySelectorAll('[data-mask-tool]'),operations=dialog.querySelectorAll('[data-selection-op]');
   let session=null,job=null,mode='erase',space=false,hand=false;
+  const qualityButtons=panel.querySelectorAll('[data-quality]');
+  let quality;
+  function chooseQuality(value){
+    quality=value==='fast'?'fast':'detail';
+    for(const button of qualityButtons)button.setAttribute('aria-pressed',button.dataset.quality===quality);
+    $('cutoutInfo').textContent=quality==='detail'?'1024 px 识别 · 首次加载约 47 MB':'320 px 识别 · 适合快速预览';
+  }
+  const compact=matchMedia('(max-width: 720px)').matches||navigator.deviceMemory<=4;
+  chooseQuality(boardPreference('vq-cutout-quality',compact?'fast':'detail'));
+  for(const button of qualityButtons)button.onclick=()=>{
+    chooseQuality(button.dataset.quality);
+    saveBoardPreference('vq-cutout-quality',quality);
+  };
   $('maskGrid').checked=boardPreference('vq-mask-grid','1')==='1';
   $('maskGrid').onchange=()=>{
     saveBoardPreference('vq-mask-grid',$('maskGrid').checked?'1':'0');
@@ -145,18 +163,25 @@
     await api('act',{action});
   }
   function segment(bitmap){
+    const meter=progress.querySelector('progress');
+    meter.removeAttribute('value');
+    progress.querySelector('h2').textContent=quality==='detail'?'精细抠图':'快速抠图';
     progress.querySelector('p').textContent='正在加载本机抠图模型…';
     progress.showModal();
     return new Promise((resolve,reject)=>{
       const worker=new Worker('/cutout-worker.js',{type:'module'});
       job={worker,cancel:()=>resolve(null)};
-      worker.onerror=e=>{e.preventDefault();reject(Error('模型加载失败。请检查网络，或使用蒙版画笔。'));};
+      worker.onerror=e=>{e.preventDefault();reject(Error('本机抠图失败，请检查网络或尝试快速模式。'));};
       worker.onmessage=({data})=>{
-        if(data.stage)progress.querySelector('p').textContent=data.stage;
+        if(data.stage){
+          progress.querySelector('p').textContent=data.stage;
+          if(data.progress!=null)meter.value=data.progress;
+          else meter.removeAttribute('value');
+        }
         if(data.error)reject(Error(data.error));
         if(data.result)resolve(data.result);
       };
-      worker.postMessage(bitmap,[bitmap]);
+      worker.postMessage({bitmap,quality},[bitmap]);
     }).finally(()=>{job?.worker.terminate();job=null;progress.close();});
   }
   progress.querySelector('button').onclick=()=>job?.cancel();

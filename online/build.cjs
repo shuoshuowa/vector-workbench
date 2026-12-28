@@ -87,11 +87,21 @@ fs.copyFileSync(path.join(fonts,'OFL.txt'),path.join(licenses,'NotoSansSC.txt'))
 fs.copyFileSync(path.join(pdfLibDir,'pdf-lib-LICENSE.txt'),path.join(licenses,'pdf-lib.txt'));
 for(const file of ['LICENSE','NOTICE','THIRD_PARTY_NOTICES.md'])fs.copyFileSync(path.join(__dirname,'..',file),path.join(licenses,file+'.txt'));
 const cutout=path.join(__dirname,'..','vendor','cutout');
+fs.copyFileSync(path.join(__dirname,'cutout-detail.mjs'),path.join(out,'cutout-detail.mjs'));
 for(const name of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']){
   fs.copyFileSync(path.join(modules,'onnxruntime-web','dist',name),path.join(lib,name));
 }
 fs.copyFileSync(path.join(cutout,'u2netp.onnx'),path.join(lib,'u2netp.onnx'));
-for(const name of ['ORT-LICENSE.txt','ORT-ThirdPartyNotices.txt','U2Net-LICENSE.txt']){
+// Each static asset must fit on the web host. The desktop version reads the
+// same three chunks from the local WebView2 virtual host.
+const detailModel=fs.readFileSync(path.join(cutout,'isnet-q8.onnx'));
+if(require('node:crypto').createHash('sha256').update(detailModel).digest('hex')!=='292a21495cd0d4653387f29d0d878ab4000acd03d901de305ef55c3c48e7ff43')
+  throw Error('IS-Net 权重校验失败');
+const chunkSize=16*1024*1024;
+for(let offset=0;offset<detailModel.length;offset+=chunkSize){
+  fs.writeFileSync(path.join(lib,'isnet-292a2149-'+offset/chunkSize+'.onnx'),detailModel.subarray(offset,offset+chunkSize));
+}
+for(const name of ['ORT-LICENSE.txt','ORT-ThirdPartyNotices.txt','U2Net-LICENSE.txt','ISNet-LICENSE.txt','ISNet-NOTICE.txt']){
   fs.copyFileSync(path.join(cutout,name),path.join(licenses,name));
 }
 const packages=['fzstd','fflate','ag-psd','dompurify','pdfkit','pdfjs-dist','svg-to-pdfkit','@jspawn/ghostscript-wasm'];

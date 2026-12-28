@@ -3,6 +3,10 @@
 .mask-actions { display:flex;gap:6px; }
 .mask-actions button { flex:1;min-width:0;padding:6px 3px;font-size:13px;white-space:nowrap; }
 #maskOptions { margin-top:6px; }
+#cutoutQuality { padding:3px;gap:3px;background:#f0f1f6;border-radius:7px; }
+#cutoutQuality button { font-size:12px;padding:4px;border:1px solid transparent;background:transparent;color:var(--muted); }
+#cutoutQuality button[aria-pressed=true] { background:white;color:var(--accent);border-color:var(--line);font-weight:600; }
+#cutoutInfo { color:var(--muted);font-size:11px;line-height:1.5;margin:5px 1px 9px; }
 #maskOptions button { font-size:12px;color:var(--muted); }
 #maskOptions #removePixelMask { flex:1.4; }
 #gridOption { display:flex;align-items:center;gap:5px;font-size:12px;margin-top:7px;color:var(--muted); }
