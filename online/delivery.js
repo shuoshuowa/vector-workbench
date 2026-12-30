@@ -100,5 +100,34 @@ const VectorDelivery=(()=>{
     const blob=await VectorFormats.output(selected,active,code,single?null:request.original,pages.smartSources);
     return {blob,name:name+'-编辑版.'+(fmt==='ai-kit'?'zip':fmt)};
   }
-  return {output,openProject};
+  // Render only pixels of the requested scene fragment, never the SVG,
+  // embedded sources, metadata or neighboring artboards.
+  async function reference(page,{id,area}){
+    const vb=Artboards.viewBox(page);
+    let bounds={x:vb.x,y:vb.y,w:vb.width,h:vb.height},work;
+    try{
+      if(id!=null){
+        M.mount(page);
+        const node=M.find(page,id);
+        if(!node||node.closest('[data-vq-hidden]'))throw Error('请选择可见图层。');
+        bounds=visualBox(page,node);
+        work=visibleCopy(isolate(page,id));
+      }else{
+        work=visibleCopy(page.cloneNode(true));
+        if(area){
+          const {x,y,w,h}=area;
+          if(![x,y,w,h].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||x+w>1.000001||y+h>1.000001)
+            throw Error('请在画板内重新框选。');
+          bounds={x:vb.x+x*vb.width,y:vb.y+y*vb.height,w:w*vb.width,h:h*vb.height};
+          work.setAttribute('viewBox',[bounds.x,bounds.y,bounds.w,bounds.h].join(' '));
+          work.setAttribute('width',bounds.w+'mm');work.setAttribute('height',bounds.h+'mm');
+        }
+      }
+      const [width,height]=dimensions(work,1);
+      const factor=Math.min(1,4096/Math.max(width,height),Math.sqrt(12e6/(width*height)));
+      const blob=await raster(work,'png',factor,VectorFormats.canvasOf);
+      return {blob,bounds};
+    }finally{M.mount(page);}
+  }
+  return {output,openProject,reference};
 })();

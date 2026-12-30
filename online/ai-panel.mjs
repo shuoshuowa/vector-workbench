@@ -124,10 +124,14 @@ function setBusy(value){
   get('aiForm').inert=value;
 }
 async function service(path,code,body,signal){
+  const upload=path==='reference'&&body.confirm===true;
+  const headers=upload?{'Content-Type':'image/png','X-Confirm-Reference':'yes','X-Reference-Credits':String(body.cost)}:
+    {'Content-Type':'application/json'};
   const response=await fetch('/api/ai/'+path,{
-    method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+code},
-    body:JSON.stringify(body),signal,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'
+    method:'POST',headers:{...headers,Authorization:'Bearer '+code},
+    body:upload?body.blob:JSON.stringify(body),signal,redirect:'error',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'
   });
+  if(path==='preview'&&response.ok)return {blob:await response.blob()};
   const result=await response.json();
   if(!response.ok)throw Error(result.error);
   return result;
@@ -148,7 +152,10 @@ function direct(data,signal){
 }
 async function generationRequest(action,body){
   const signal=AbortSignal.timeout(50000);
-  if(action==='preview')return direct({action,url:body.url},signal);
+  if(action==='preview'){
+    try{return await direct({action,url:body.url},signal);}
+    catch(e){if(!hosted||!body.proof)throw e;}
+  }
   if(!hosted)return direct({profile:personal,action,body},signal);
   try{return await service(action,access,body,signal);}
   catch(e){

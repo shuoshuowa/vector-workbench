@@ -1,4 +1,5 @@
 import {quote,validText} from './ai-media.mjs';
+import {createReferences} from './ai-references.mjs';
 
 export function createStudio(opener,call,onSettings){
   const root=document.createElement('aside');
@@ -28,6 +29,7 @@ export function createStudio(opener,call,onSettings){
         <label id="genSecondsLabel">时长<select id="genSeconds"></select></label>
       </div>
     </fieldset>
+    <label id="genAutoLabel"><input id="genAuto" type="checkbox">生成后自动插入当前画板</label>
     <div id="genConnect">
       <p>连接接口后可选择模型、查看积分价格。生成的图片可以直接放进画板。</p>
       <div class="ai-actions"><button class="outline" id="genPersonal">个人接口</button><button class="primary" id="genHosted">输入后台访问码</button></div>
@@ -41,6 +43,7 @@ export function createStudio(opener,call,onSettings){
     <button id="genRetry" class="outline" hidden>继续查询</button>
     <div id="genResult" hidden>
       <img id="genPreview" hidden alt="本次生成的图片">
+      <label id="genAlignLabel" hidden><input type="checkbox" id="genAlign" checked>按首张参考图的位置和范围插入</label>
       <div class="ai-actions">
         <a id="genDownload" target="_blank" rel="noreferrer noopener">打开原文件 ↗</a>
         <button type="button" class="primary" id="genInsert" hidden>插入画板</button>
@@ -85,19 +88,45 @@ export function createStudio(opener,call,onSettings){
   const current=()=>models.find(m=>m.type===type&&m.channel===get('genLine').value&&m.model===get('genModel').value);
   const cost=()=>quote(current(),get('genQuality').value,Number(get('genSeconds').value));
   const label=()=>type==='image'?'图片':'视频';
+  const refs=createReferences(root,first=>{
+    if(first&&type==='image')matchRatio(first);
+    update();
+  });
+  function matchRatio(first){
+    const ratios=current()?.ratios;
+    if(!ratios?.length||!first)return;
+    const distance=r=>{const [w,h]=r.split(':').map(Number);return Math.abs(Math.log(w/h*first.height/first.width));};
+    get('genRatio').value=ratios.reduce((a,b)=>distance(a)<=distance(b)?a:b);
+  }
+  const boardToken=()=>doc()?VectorBrowser.artboards()[doc().page]?.token:null;
+  let resultPlacement=null;
+  function updateInsert(){
+    get('genAutoLabel').hidden=type!=='image'||!connected||!doc();
+    get('genInsert').textContent=doc()?'插入当前画板':'打开为新画板';
+    get('genAlignLabel').hidden=!resultPlacement||boardToken()!==resultPlacement.token;
+  }
   function update(){
-    const amount=cost(),locked=loading||creating||!!job;
+    const amount=cost(),locked=loading||creating||!!job||refs.busy;
+    const count=type==='image'?refs.items.length:0,extra=count?refs.charge():0;
+    const over=count>(current()?.limit??0);
+    refs.sync(type,current());
     get('aiParameters').disabled=locked;
-    get('aiSettings').disabled=creating;
+    get('aiSettings').disabled=creating||refs.busy;
     opener.classList.toggle('ai-pending',creating||!!job);
-    get('genPrompt').placeholder=type==='image'?'描述商品、背景、光线和构图':'描述主体动作、镜头运动和场景变化';
+    get('genPrompt').placeholder=count?'例如，保留图 1 的商品外观，使用图 2 的背景和光线':type==='image'?'描述商品、背景、光线和构图':'描述主体动作、镜头运动和场景变化';
     get('genRefresh').disabled=locked;
-    get('genSubmit').disabled=locked||amount===null||!validText(get('genPrompt').value);
-    get('genSubmit').textContent=creating?'正在提交…':job?'生成中…':'生成'+label()+(amount===null?'':' · 预计 '+amount+' 积分');
+    get('genSubmit').disabled=locked||over||amount===null||!validText(get('genPrompt').value);
+    get('genSubmit').textContent=creating?'正在提交…':job?'生成中…':(count?'图生图':'生成'+label())+(amount===null||over?'':' · 预计 '+(amount+extra)+' 积分');
+    get('genNote').classList.toggle('invalid',over);
+    get('genNote').textContent=count?
+      (over?'此模型最多支持 '+(current()?.limit??0)+' 张参考图，请减少图片或切换模型。':
+       '共 '+count+' 张快照 · 素材 '+extra+' 积分 + 生成 '+amount+' 积分。确认后上传，平台保留素材 3 天。'):
+      '只发送提示词和生成参数，不上传设计稿。提交后服务商会扣除积分。';
     get('genImage').setAttribute('aria-pressed',type==='image');
     get('genVideo').setAttribute('aria-pressed',type==='video');
     get('genSecondsLabel').hidden=type==='image';
-    get('genInsert').textContent=doc()?'插入当前画板':'打开为新画板';
+    get('genAuto').disabled=locked;
+    updateInsert();
   }
   function options(id,list,selected){
     const el=get(id);el.replaceChildren();
@@ -109,6 +138,7 @@ export function createStudio(opener,call,onSettings){
     options('genRatio',(m?.ratios||[]).map(x=>[x,x]),type==='image'?'1:1':'16:9');
     options('genQuality',(m?.qualities||[]).map(q=>[q.name,q.name]));
     options('genSeconds',(m?.times||[]).map(n=>[n,n+' 秒']),5);
+    if(type==='image')matchRatio(refs.items[0]);
     update();
   }
   function chooseModel(){
@@ -125,6 +155,7 @@ export function createStudio(opener,call,onSettings){
   function clearPreview(){
     if(preview)URL.revokeObjectURL(preview);
     preview=null;
+    resultPlacement=null;get('genAlignLabel').hidden=true;
     get('genPreview').removeAttribute('src');
     get('genDownload').removeAttribute('href');
     get('genResult').hidden=get('genPreview').hidden=get('genInsert').hidden=true;
@@ -134,7 +165,7 @@ export function createStudio(opener,call,onSettings){
     version++;clearTimeout(timer);job=null;loading=false;creating=false;
     models=[];if(erase)get('genPrompt').value='';get('genRetry').hidden=true;
     opener.classList.remove('ai-pending');hide();
-    clearPreview();status('');
+    clearPreview();refs.reset(erase);status('');
   }
   async function refresh(){
     if(loading||creating||job)return;
@@ -151,21 +182,23 @@ export function createStudio(opener,call,onSettings){
       status('读取模型失败，请检查接口、密钥或浏览器跨域权限，然后刷新模型。',true);
     }finally{if(version===generation){loading=false;update();}}
   }
-  function showResult(url,kind){
+  function showResult(data,task){
+    const {url,expires,proof}=data,{type:kind,placement}=task;
     const file=new URL(url);
     if(file.protocol!=='https:')throw Error('invalid_url');
     const generation=version;
     get('genDownload').href=file.href;get('genResult').hidden=false;
     if(kind!=='image')return;
-    call('preview',{url:file.href}).then(async result=>{
+    call('preview',{url:file.href,expires,proof}).then(async result=>{
       if(version!==generation||get('genDownload').href!==file.href)return;
       const blob=result.blob;
       preview=URL.createObjectURL(blob);
       const img=get('genPreview');img.src=preview;
       await img.decode();
       if(version!==generation||img.src!==preview)return;
+      resultPlacement=placement;get('genAlign').checked=true;updateInsert();
       img.hidden=get('genInsert').hidden=false;
-      get('genInsert').onclick=async()=>{
+      async function insert(automatic){
         if(working||!allowLeave())return;
         const ext=blob.type==='image/jpeg'?'jpg':blob.type.split('/')[1];
         let imageFile=new File([blob],'AI 生成图片.'+ext,{type:blob.type});
@@ -176,10 +209,24 @@ export function createStudio(opener,call,onSettings){
           if(!png)return;
           imageFile=new File([png],'AI 生成图片.png',{type:'image/png'});
         }
-        hide();
+        if(automatic&&(task.destination!==boardToken()||working||edits().length||window.CanvasType?.active))return;
+        if(!automatic)hide();
         if(!doc())return openFile(imageFile);
-        await run('正在插入图片…',async()=>api('act',{action:{kind:'addPicture',asset:await upload(imageFile)}}),'inline');
-      };
+        const box=get('genAlign').checked&&placement?.token===boardToken()?placement:null;
+        let inserted=false;
+        await run('正在插入图片…',async()=>{
+          await api('act',{action:{kind:'addPicture',asset:await upload(imageFile),placement:box}});
+          inserted=true;
+        },'inline');
+        if(automatic)status(inserted?'已作为新图层插入当前画板，可用 Ctrl+Z 撤销。':'自动插入失败，请使用下方按钮手动插入。',!inserted);
+      }
+      get('genInsert').onclick=()=>insert(false);
+      if(task.destination!=null){
+        if(boardToken()===task.destination&&!working&&!layoutSteps.length&&!edits().length&&!window.CanvasType?.active&&
+           !document.body.classList.contains('board-overview')&&!document.querySelector('dialog[open]'))
+          await insert(true);
+        else status('画板已切换或正在编辑，结果已保留，请手动插入。');
+      }
     }).catch(()=>{
       if(version===generation&&get('genDownload').href===file.href)
         status('图片已生成。预览加载受限，请打开原文件下载后拖入画板。');
@@ -197,7 +244,7 @@ export function createStudio(opener,call,onSettings){
       const data=await call('status',task.ticket);
       if(task!==job)return;
       if(data.status===3){
-        showResult(data.url,task.type);
+        showResult(data,task);
         status(label()+'已生成 · '+task.cost+' 积分。请及时保存原文件。');
         job=null;
       }else if(data.status===4){
@@ -214,26 +261,52 @@ export function createStudio(opener,call,onSettings){
     }finally{task.querying=false;update();}
   }
   async function submit(){
-    if(loading||creating||job)return;
+    if(loading||creating||job||refs.busy)return;
     const m=current(),amount=cost(),prompt=get('genPrompt').value.trim();
     if(amount===null||!validText(prompt))return;
+    const images=type==='image'?refs.items.slice():[];
+    if(images.length>m.limit)return;
+    const pending=images.filter(r=>!refs.available(r));
+    const destination=type==='image'&&get('genAuto').checked?boardToken():null;
+    const extra=pending.reduce((sum,r)=>sum+r.cost,0);
     const body={type,prompt,channel:m.channel,model:m.model,ratio:get('genRatio').value,
       quality:get('genQuality').value,duration:Number(get('genSeconds').value),cost:amount};
     const title=m.label+' · '+body.quality+' · '+body.ratio+(body.duration?' · '+body.duration+' 秒':'');
-    if(!confirm(title+'\n本次真实生成预计扣除 '+amount+' 积分，确定提交吗？'))return;
+    const notice=images.length?'\n使用 '+images.length+' 张参考图，其中新上传 '+pending.length+' 张。只上传预览里的图片，素材保留 3 天。\n素材费 '+extra+' 积分，生成费 '+amount+' 积分。素材上传成功后单独扣费。':'';
+    if(!confirm(title+notice+'\n本次预计扣除 '+(amount+extra)+' 积分，确定提交吗？'))return;
     const generation=version;
+    let submitted=false,paid=0;
     creating=true;update();status('正在核对价格并提交，请勿刷新…');
     try{
+      if(images.length){
+        const live=await call('models',{});
+        if(generation!==version)return;
+        const active=live.models.find(v=>v.type===type&&v.channel===m.channel&&v.model===m.model);
+        if(!active||active.limit<images.length||!active.ratios.includes(body.ratio)||quote(active,body.quality,body.duration)!==amount)
+          throw Error('price_changed');
+        for(const [i,item] of pending.entries()){
+          status('正在上传参考图 '+(i+1)+' / '+pending.length+'…');
+          const receipt=await call('reference',{blob:item.blob,cost:item.cost,confirm:true});
+          if(generation!==version)return;
+          item.receipt=receipt;paid+=receipt.cost;
+        }
+        body.references=images.map(r=>r.receipt);
+      }
+      status('正在提交生成任务…');submitted=true;
       const result=await call('create',{...body,confirm:true,requestId:crypto.randomUUID()});
       if(generation!==version)return;
       clearPreview();
-      job={type,cost:result.cost,ticket:{taskId:result.taskId,proof:result.proof},polls:0};
-      status('任务已受理 · '+result.cost+' 积分。请保持页面打开，稍后自动查询。');
+      job={type,destination,cost:result.cost+paid,placement:images[0]?.placement,ticket:{taskId:result.taskId,proof:result.proof},polls:0};
+      status('任务已受理 · '+job.cost+' 积分。请保持页面打开，稍后自动查询。');
       schedule();
     }catch(error){
       if(generation!==version)return;
-      status(error.message==='price_changed'?'模型或价格已变更，未提交。请刷新模型后重新确认。':
-        '暂时无法确认提交结果。请先查看服务商任务记录，避免重复扣费。',true);
+      const billed=paid?'已上传素材扣除 '+paid+' 积分。':'';
+      if(error.message==='invalid_reference')for(const r of images)delete r.receipt;
+      status(billed+(['price_changed','upload_price_changed'].includes(error.message)?'模型、限额或价格已变更。请刷新后重新确认。':
+        error.message==='invalid_reference'?'参考图链接已失效，请重新确认。':
+        !submitted?'参考图准备失败，未提交生成。请核对素材扣费和网络后重试。':
+        '暂时无法确认提交结果。请先查看服务商任务记录，避免重复扣费。'),true);
     }finally{if(generation===version){creating=false;update();}}
   }
   get('genImage').onclick=()=>chooseType('image');
@@ -243,6 +316,7 @@ export function createStudio(opener,call,onSettings){
   get('genQuality').onchange=get('genSeconds').onchange=get('genPrompt').oninput=update;
   get('genRefresh').onclick=refresh;get('genSubmit').onclick=submit;
   get('genRetry').onclick=poll;
+  root.addEventListener('pointerenter',updateInsert);
   get('aiSettings').onclick=()=>{
     if(job&&!confirm('更换接口会停止本页查询，已提交的任务仍会运行。继续吗？'))return;
     onSettings();

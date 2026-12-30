@@ -4,7 +4,7 @@ Edit a product manual directly on the artboard. Open a PDF, change a heading, mo
 
 **[Open the AI edition](https://vector-ai.zhangshuo.work/)** · [Original editor](https://vector.zhangshuo.work/) · [Download the two-page sample](https://raw.githubusercontent.com/shuoshuowa/vector-workbench/ai/examples/fold-guide.pdf) · [中文](README.md)
 
-Use the floating AI panel to generate images or video from a prompt. Select a personal connection or unlock a hosted one with a site access code. The service receives your prompt and generation settings. Your design files stay on the device. Check the estimated credits before confirming a paid request. No service URL, credentials or model are preconfigured. For deployment see [the AI gateway guide](docs/ai.md). The Windows release on the main branch is for the original editor.
+Use the floating AI panel to generate images or video from a prompt. Select a personal connection or unlock a hosted one with a site access code. For image generation, you can attach snapshots of the current artboard, selected layers, a drawn region or local pictures. Only the selected reference images, your prompt and generation settings are sent after confirmation. Source documents stay on your device. Upload and generation fees are separate. No service URL, credentials or model are preconfigured. See [the AI gateway guide](docs/ai.md). The Windows release on the main branch is for the original editor.
 
 [![Vector Workbench editing the Fold F/01 manual](docs/images/workbench.png)](https://vector-ai.zhangshuo.work/)
 

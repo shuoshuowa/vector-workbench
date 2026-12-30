@@ -1,4 +1,5 @@
 import {readJson,validText} from './ai-protocol.mjs';
+import {uploadReference,httpsURL,maxReferences} from './ai-upload.mjs';
 export {validText};
 
 const array=v=>Array.isArray(v)?v:[];
@@ -30,7 +31,8 @@ export function catalog(config){
           qualities.push({name:name(q.quality),credits:pricing.credits,perSecond:pricing.type==='per_second'});
         }
         if(!item.model||!times.length||!ratios.length||!qualities.length)continue;
-        models.push({type,channel,title:name(line.title)||channel,model:name(item.model),
+        const limit=type==='image'&&Number.isInteger(item.inputImagesMax)?Math.max(0,Math.min(maxReferences,item.inputImagesMax)):0;
+        models.push({type,channel,title:name(line.title)||channel,model:name(item.model),limit,
           label:name(item.label)||name(item.model),qualities,times,ratios,preferred:!!line.defaultOption});
       }
     }
@@ -61,6 +63,7 @@ async function call(profile,route,signal,send,payload,id){
 }
 export async function mediaRequest(profile,action,body,signal,send=fetch){
   if(profile.kind!=='generation')throw Error('mode_unavailable');
+  if(action==='reference')return uploadReference(profile,body,signal,send);
   if(action==='status'){
     if(typeof body.taskId!=='string'||!body.taskId||body.taskId.length>300)throw Error('invalid_input');
     const status=await call(profile,'status?taskId='+encodeURIComponent(body.taskId),signal,send);
@@ -82,6 +85,12 @@ export async function mediaRequest(profile,action,body,signal,send=fetch){
   const cost=quote(model,body.quality,body.duration);
   if(cost===null||cost!==body.cost||!model.ratios.includes(body.ratio))throw Error('price_changed');
   const payload={channel:model.channel,model:model.model,prompt:body.prompt.trim(),quality:body.quality,aspectRatio:body.ratio};
+  if(body.references!==undefined){
+    if(!Array.isArray(body.references)||body.references.length>model.limit||
+       body.references.some(r=>!httpsURL(r?.url)||!Number.isFinite(r.expires)||r.expires<=Date.now()))
+      throw Error('invalid_reference');
+    if(body.references.length)payload.inputImages=body.references.map(r=>r.url);
+  }
   if(model.type==='image')payload.n=1;
   else Object.assign(payload,{mode:'text2video',duration:body.duration});
   const job=await call(profile,'create/'+model.type,signal,send,payload,body.requestId);

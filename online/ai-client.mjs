@@ -23,6 +23,6 @@ self.onmessage=async({data})=>{
     const text=profile.kind==='generation-test'?await probeMedia(profile,data.type,signal):await complete(profile,data.text,signal);
     self.postMessage({text});
   }catch(error){
-    self.postMessage({error:['price_changed','rate_limit','invalid_input'].includes(error.message)?error.message:'personal'});
+    self.postMessage({error:['price_changed','rate_limit','invalid_input','invalid_reference','upload_failed','upload_price_changed'].includes(error.message)?error.message:'personal'});
   }finally{self.close();}
 };

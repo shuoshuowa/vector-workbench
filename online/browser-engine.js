@@ -148,7 +148,13 @@ async function action(a){
       const tree=M.clone(src);for(const n of tree.querySelectorAll('[data-vq]'))n.removeAttribute('data-vq');
       e.append(...tree.childNodes);p.append(e);const b=M.box(p,e),s=Math.min(1,v.width*.8/b.w,v.height*.8/b.h);M.geom(p,e,{x:(v.width-b.w*s)/2,y:(v.height-b.h*s)/2,w:b.w*s,h:b.h*s});break;}
     case 'addPicture':case 'picture':{const f=files.get(a.asset);if(!f)throw Error('请重新选取图片');const data=await F.dataURL(f),im=await F.image(data),ratio=Math.min(v.width*.65/im.width,v.height*.65/im.height,25.4/96),w=im.width*ratio,h=im.height*ratio;
-      const pic=M.mark(M.make('image',{x:(v.width-w)/2,y:(v.height-h)/2,width:w,height:h,href:data}),'image',f.name);p.append(pic);if(e){e=M.frame(p,e,pic,true);pic.remove();}else e=pic;break;}
+      let rect={x:(v.width-w)/2,y:(v.height-h)/2,width:w,height:h};
+      const box=a.placement;
+      if(a.kind==='addPicture'&&box&&box.token===boardList()[idx]?.token&&[box.x,box.y,box.w,box.h].every(Number.isFinite)&&box.w>0&&box.h>0){
+        const fit=Math.min(box.w/im.width,box.h/im.height);
+        rect={x:box.x+(box.w-im.width*fit)/2,y:box.y+(box.h-im.height*fit)/2,width:im.width*fit,height:im.height*fit};
+      }
+      const pic=M.mark(M.make('image',{...rect,href:data}),'image',f.name);p.append(pic);if(e){e=M.frame(p,e,pic,true);pic.remove();}else e=pic;break;}
     case 'usePhoto':{const src=row(a.source),pic=src.localName==='image'?src:src.querySelector('image');if(!pic)throw Error('请选择一张图片');e=M.frame(p,e,pic,false);break;}
     case 'crop':{const pic=e.querySelector('image');if(!pic)throw Error('这个图片框没有照片。');const b=M.box(p,pic),cx=b.x+b.w/2,cy=b.y+b.h/2;M.move(p,pic,new DOMMatrix().translate(cx+a.dx,cy+a.dy).scale(a.factor).translate(-cx,-cy));break;}
     case 'release':{const pic=e.querySelector('image');if(!pic)throw Error('请选择图片框。');const mat=M.world(p,pic);e.before(pic);M.transform(pic,M.world(p,pic.parentElement).inverse().multiply(mat));M.mark(pic,'image');e.remove();e=pic;break;}
@@ -212,4 +218,5 @@ async function request(route,opts={}){
  rev++;render();persist();return state();
 }
 window.VectorBrowser={request,maskThumbnail:id=>current()?.getElementById(id)?.firstElementChild?.getAttribute('href'),maskSource:id=>PixelMask.source(current(),row(id)),smartCount:id=>SmartObjects.placements(pages,id).length,artboards:boardList,artPreview:i=>new Blob([svgCache.get(pages[i])||M.xml(pages[i])],{type:'image/svg+xml'}),scene:()=>M.scene(current()),sourceHits:(...point)=>M.sourceHits(current(),...point)};
+window.VectorBrowser.reference=options=>VectorDelivery.reference(current(),options);
 })();
