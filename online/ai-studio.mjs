@@ -1,5 +1,6 @@
 import {quote,validText} from './ai-media.mjs';
 import {createReferences} from './ai-references.mjs';
+import {createRepair,composeRepair,insertRepair} from './ai-repair.mjs';
 
 export function createStudio(opener,call,onSettings){
   const root=document.createElement('aside');
@@ -16,6 +17,7 @@ export function createStudio(opener,call,onSettings){
     <fieldset id="aiParameters">
       <div class="ai-choices" role="group" aria-label="生成类型">
         <button id="genImage" type="button">生成图片</button>
+        <button id="genRepair" type="button">涂抹移除</button>
         <button id="genVideo" type="button">生成视频</button>
       </div>
       <label>提示词<textarea id="genPrompt" maxlength="4000" rows="4" placeholder="描述商品、背景、光线和构图"></textarea></label>
@@ -33,6 +35,7 @@ export function createStudio(opener,call,onSettings){
     <div id="genConnect">
       <p>连接接口后可选择模型、查看积分价格。生成的图片可以直接放进画板。</p>
       <div class="ai-actions"><button class="outline" id="genPersonal">个人接口</button><button class="primary" id="genHosted">输入后台访问码</button></div>
+      <button type="button" class="outline" id="genAuth">授权登录 · OpenRouter</button>
     </div>
     <p id="genNote">只发送提示词和生成参数，不上传设计稿。提交后服务商会扣除积分。</p>
     <div class="ai-actions" id="genActions">
@@ -43,6 +46,7 @@ export function createStudio(opener,call,onSettings){
     <button id="genRetry" class="outline" hidden>继续查询</button>
     <div id="genResult" hidden>
       <img id="genPreview" hidden alt="本次生成的图片">
+      <button type="button" id="repairCompare" hidden>按住看修补前</button>
       <label id="genAlignLabel" hidden><input type="checkbox" id="genAlign" checked>按首张参考图的位置和范围插入</label>
       <div class="ai-actions">
         <a id="genDownload" target="_blank" rel="noreferrer noopener">打开原文件 ↗</a>
@@ -52,6 +56,7 @@ export function createStudio(opener,call,onSettings){
   document.body.append(root);
   const get=id=>root.querySelector('#'+id);
   let models=[],type='image',job=null,timer=null,version=0,preview=null,loading=false,creating=false,connected=false;
+  let removing=false,router=false,repairResult=false,finishing=false,compareURL=null;
   const bar=get('genDrag');
   let drag=null;
   function place(x,y){
@@ -79,6 +84,7 @@ export function createStudio(opener,call,onSettings){
   get('aiMinimize').onclick=hide;
   get('genPersonal').onclick=()=>onSettings(false);
   get('genHosted').onclick=()=>onSettings(true);
+  get('genAuth').onclick=()=>onSettings('oauth');
   root.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'&&!e.isComposing)hide();};
   for(const event of ['keyup','paste','copy','cut','drop','dragover'])root.addEventListener(event,e=>e.stopPropagation());
   const status=(message,error=false)=>{
@@ -88,6 +94,8 @@ export function createStudio(opener,call,onSettings){
   const current=()=>models.find(m=>m.type===type&&m.channel===get('genLine').value&&m.model===get('genModel').value);
   const cost=()=>quote(current(),get('genQuality').value,Number(get('genSeconds').value));
   const label=()=>type==='image'?'图片':'视频';
+  const repair=createRepair(root,current,update,status);
+  const imagesForRequest=()=>removing?repair.draft?.items||[]:type==='image'?refs.items:[];
   const refs=createReferences(root,first=>{
     if(first&&type==='image')matchRatio(first);
     update();
@@ -101,28 +109,40 @@ export function createStudio(opener,call,onSettings){
   const boardToken=()=>doc()?VectorBrowser.artboards()[doc().page]?.token:null;
   let resultPlacement=null;
   function updateInsert(){
-    get('genAutoLabel').hidden=type!=='image'||!connected||!doc();
-    get('genInsert').textContent=doc()?'插入当前画板':'打开为新画板';
+    get('genAutoLabel').hidden=removing||type!=='image'||!connected||!doc();
+    if(!repairResult)get('genInsert').textContent=doc()?'插入当前画板':'打开为新画板';
     get('genAlignLabel').hidden=!resultPlacement||boardToken()!==resultPlacement.token;
   }
   function update(){
-    const amount=cost(),locked=loading||creating||!!job||refs.busy;
-    const count=type==='image'?refs.items.length:0,extra=count?refs.charge():0;
-    const over=count>(current()?.limit??0);
-    refs.sync(type,current());
+    const amount=cost(),locked=loading||creating||!!job||refs.busy||repair.busy||finishing;
+    const images=imagesForRequest(),count=images.length;
+    const extra=images.reduce((sum,r)=>sum+(refs.available(r)?0:r.cost),0);
+    const over=count>(current()?.limit??0)||!!(removing&&!current()?.limit);
+    const notEnough=count<(current()?.minImages||0);
+    refs.sync(removing?'repair':type,current());repair.sync(removing);
+    get('genPrompt').parentElement.hidden=removing;
+    get('genRatio').disabled=removing||current()?.fixedRatio===true;
+    if(removing&&repair.draft?.rect)get('genRatio').value=repair.draft.rect.ratio;
     get('aiParameters').disabled=locked;
-    get('aiSettings').disabled=creating||refs.busy;
+    get('aiSettings').disabled=creating||refs.busy||repair.busy||finishing;
     opener.classList.toggle('ai-pending',creating||!!job);
     get('genPrompt').placeholder=count?'例如，保留图 1 的商品外观，使用图 2 的背景和光线':type==='image'?'描述商品、背景、光线和构图':'描述主体动作、镜头运动和场景变化';
     get('genRefresh').disabled=locked;
-    get('genSubmit').disabled=locked||over||amount===null||!validText(get('genPrompt').value);
-    get('genSubmit').textContent=creating?'正在提交…':job?'生成中…':(count?'图生图':'生成'+label())+(amount===null||over?'':' · 预计 '+(amount+extra)+' 积分');
-    get('genNote').classList.toggle('invalid',over);
-    get('genNote').textContent=count?
-      (over?'此模型最多支持 '+(current()?.limit??0)+' 张参考图，请减少图片或切换模型。':
-       '共 '+count+' 张快照 · 素材 '+extra+' 积分 + 生成 '+amount+' 积分。确认后上传，平台保留素材 3 天。'):
-      '只发送提示词和生成参数，不上传设计稿。提交后服务商会扣除积分。';
-    get('genImage').setAttribute('aria-pressed',type==='image');
+    get('genSubmit').disabled=locked||over||notEnough||amount===null||
+      (removing?!count||!repair.draft.format:!validText(get('genPrompt').value));
+    const action=removing?'开始修补':count?'图生图':'生成'+label();
+    get('genSubmit').textContent=finishing?'正在合成…':creating?'正在提交…':job?'生成中…':action+
+      (amount===null||over||router?'':' · 预计 '+(amount+extra)+' 积分');
+    get('genNote').classList.toggle('invalid',over||notEnough);
+    get('genNote').textContent=over?'此模型不支持当前参考图数量，请切换模型。':
+      notEnough?'此模型至少需要 '+current().minImages+' 张参考图。':
+      router?'确认后发送提示词和 '+count+' 张图片，按 OpenRouter 的模型费率结算。':
+      count?'共 '+count+' 张快照 · 素材 '+extra+' 积分 + 生成 '+amount+' 积分。确认后上传，平台保留素材 3 天。':
+      removing?'请先涂抹要移除或替换的部分。':'只发送提示词和生成参数，不上传设计稿。提交后服务商会扣除积分。';
+    get('genImage').setAttribute('aria-pressed',type==='image'&&!removing);
+    get('genRepair').setAttribute('aria-pressed',removing);
+    get('genVideo').hidden=router;
+    root.classList.toggle('router-active',router);
     get('genVideo').setAttribute('aria-pressed',type==='video');
     get('genSecondsLabel').hidden=type==='image';
     get('genAuto').disabled=locked;
@@ -138,24 +158,31 @@ export function createStudio(opener,call,onSettings){
     options('genRatio',(m?.ratios||[]).map(x=>[x,x]),type==='image'?'1:1':'16:9');
     options('genQuality',(m?.qualities||[]).map(q=>[q.name,q.name]));
     options('genSeconds',(m?.times||[]).map(n=>[n,n+' 秒']),5);
-    if(type==='image')matchRatio(refs.items[0]);
-    update();
+    if(type==='image'&&!removing)matchRatio(refs.items[0]);
+    update();if(removing)repair.prepare();
   }
   function chooseModel(){
-    options('genModel',models.filter(m=>m.type===type&&m.channel===get('genLine').value).map(m=>[m.model,m.label]));
+    options('genModel',models.filter(m=>m.type===type&&m.channel===get('genLine').value&&(!removing||m.limit>0)).map(m=>[m.model,m.label]));
     chooseParams();
   }
-  function chooseType(next){
+  function chooseType(next,paint=false){
+    removing=paint;
     type=next;
-    const lines=models.filter(m=>m.type===type);
+    const lines=models.filter(m=>m.type===type&&(!removing||m.limit>0));
     options('genLine',[...new Map(lines.map(m=>[m.channel,m.title]))],lines.find(m=>m.preferred)?.channel);
     chooseModel();
     if(connected&&!loading&&!job)status(lines.length?'':'当前没有可用的'+label()+'模型。',!lines.length);
   }
   function clearPreview(){
+    if(compareURL)URL.revokeObjectURL(compareURL);
+    compareURL=null;
+    repairResult=false;get('repairCompare').hidden=true;
+    get('repairCompare').onpointerdown=get('repairCompare').onlostpointercapture=null;
+    get('genDownload').removeAttribute('download');get('genDownload').textContent='打开原文件 ↗';
     if(preview)URL.revokeObjectURL(preview);
     preview=null;
     resultPlacement=null;get('genAlignLabel').hidden=true;
+    get('genPreview').onclick=null;get('genPreview').removeAttribute('title');
     get('genPreview').removeAttribute('src');
     get('genDownload').removeAttribute('href');
     get('genResult').hidden=get('genPreview').hidden=get('genInsert').hidden=true;
@@ -165,7 +192,7 @@ export function createStudio(opener,call,onSettings){
     version++;clearTimeout(timer);job=null;loading=false;creating=false;
     models=[];if(erase)get('genPrompt').value='';get('genRetry').hidden=true;
     opener.classList.remove('ai-pending');hide();
-    clearPreview();refs.reset(erase);status('');
+    clearPreview();repair.reset(erase);refs.reset(erase);status('');
   }
   async function refresh(){
     if(loading||creating||job)return;
@@ -175,29 +202,77 @@ export function createStudio(opener,call,onSettings){
       const data=await call('models',{});
       if(version!==generation)return;
       models=data.models;loading=false;
-      chooseType(models.some(m=>m.type===type)?type:models[0]?.type||'image');
-    }catch{
+      chooseType(models.some(m=>m.type===type)?type:models[0]?.type||'image',removing);
+    }catch(e){
       if(version!==generation)return;
-      models=[];chooseType(type);
-      status('读取模型失败，请检查接口、密钥或浏览器跨域权限，然后刷新模型。',true);
+      models=[];chooseType(type,removing);
+      status(e.message==='router_empty'?'账户未返回可用的图片模型，请检查 OpenRouter 的账户权限和提供商偏好。':
+        '读取模型失败，请检查接口、密钥或浏览器跨域权限，然后刷新模型。',true);
     }finally{if(version===generation){loading=false;update();}}
   }
+  async function showRepair(data,task){
+    const revision=version;
+    finishing=true;update();status('正在按本地笔迹合成…');
+    let url;
+    try{
+      const raw=data.blob|| (await call('preview',data)).blob;
+      if(revision!==version)return;
+      url=URL.createObjectURL(raw);
+      const generated=new Image();generated.src=url;await generated.decode();
+      const result=await composeRepair(task.repair,generated);
+      if(revision!==version)return;
+      const img=get('genPreview'),link=get('genDownload'),compare=get('repairCompare'),insert=get('genInsert');
+      repairResult=true;
+      preview=URL.createObjectURL(result.merged);img.src=preview;
+      link.href=preview;link.download='局部修补.png';link.textContent='下载合成图';
+      compareURL=URL.createObjectURL(task.repair.source);
+      img.title='点击放大对比';
+      img.onclick=()=>{
+        const zoom=document.createElement('dialog');
+        zoom.className='ai-ref-preview';
+        zoom.innerHTML='<img alt="修补效果"><div class="ai-actions"><button type="button" class="outline">按住看修补前</button><button type="button" class="primary">关闭</button></div>';
+        const large=zoom.querySelector('img'),[before,close]=zoom.querySelectorAll('button');
+        large.src=preview;before.style.touchAction='none';
+        before.onpointerdown=e=>{e.preventDefault();before.setPointerCapture(e.pointerId);large.src=compareURL;};
+        before.onlostpointercapture=()=>{large.src=preview;};
+        close.onclick=()=>zoom.close();zoom.onclose=()=>zoom.remove();
+        document.body.append(zoom);zoom.showModal();
+      };
+      compare.onpointerdown=e=>{e.preventDefault();compare.setPointerCapture(e.pointerId);img.src=compareURL;};
+      compare.onlostpointercapture=()=>{img.src=preview;};
+      get('genResult').hidden=img.hidden=compare.hidden=insert.hidden=false;
+      insert.disabled=false;insert.textContent='应用修补';
+      insert.onclick=async()=>{
+        insert.disabled=true;
+        try{
+          await insertRepair(result);
+          insert.textContent='已应用';repair.reset(true);update();status('已添加带蒙版的修补图层，可撤销。');
+        }catch(e){insert.disabled=false;status(e.message,true);}
+      };
+      status('只保留笔迹内的结果。检查后点击「应用修补」。');
+      requestAnimationFrame(()=>get('genResult').scrollIntoView({block:'nearest'}));
+    }catch(e){
+      if(revision===version)status(e.message?.startsWith('涂抹')?e.message:'修补图像读取失败，原画板未更改。请检查网络，避免重复提交。',true);
+    }finally{if(url)URL.revokeObjectURL(url);finishing=false;update();}
+  }
   function showResult(data,task){
+    if(task.repair){showRepair(data,task);return;}
     const {url,expires,proof}=data,{type:kind,placement}=task;
-    const file=new URL(url);
-    if(file.protocol!=='https:')throw Error('invalid_url');
+    const file=new URL(data.blob?URL.createObjectURL(data.blob):url);
+    if(!data.blob&&file.protocol!=='https:')throw Error('invalid_url');
+    if(data.blob){preview=file.href;get('genDownload').download='AI 生成.png';}
     const generation=version;
     get('genDownload').href=file.href;get('genResult').hidden=false;
     if(kind!=='image')return;
-    call('preview',{url:file.href,expires,proof}).then(async result=>{
+    (data.blob?Promise.resolve(data):call('preview',{url:file.href,expires,proof})).then(async result=>{
       if(version!==generation||get('genDownload').href!==file.href)return;
       const blob=result.blob;
-      preview=URL.createObjectURL(blob);
+      if(!data.blob)preview=URL.createObjectURL(blob);
       const img=get('genPreview');img.src=preview;
       await img.decode();
       if(version!==generation||img.src!==preview)return;
       resultPlacement=placement;get('genAlign').checked=true;updateInsert();
-      img.hidden=get('genInsert').hidden=false;
+      img.hidden=get('genInsert').hidden=get('genInsert').disabled=false;
       async function insert(automatic){
         if(working||!allowLeave())return;
         const ext=blob.type==='image/jpeg'?'jpg':blob.type.split('/')[1];
@@ -245,7 +320,7 @@ export function createStudio(opener,call,onSettings){
       if(task!==job)return;
       if(data.status===3){
         showResult(data,task);
-        status(label()+'已生成 · '+task.cost+' 积分。请及时保存原文件。');
+        if(!task.repair)status(label()+'已生成 · '+task.cost+' 积分。请及时保存原文件。');
         job=null;
       }else if(data.status===4){
         status('任务失败，请在服务商后台查看错误和退款记录。',true);job=null;
@@ -261,23 +336,35 @@ export function createStudio(opener,call,onSettings){
     }finally{task.querying=false;update();}
   }
   async function submit(){
-    if(loading||creating||job||refs.busy)return;
-    const m=current(),amount=cost(),prompt=get('genPrompt').value.trim();
+    if(get('genSubmit').disabled||loading||creating||job||refs.busy||repair.busy||finishing)return;
+    const m=current(),amount=cost(),prompt=removing?repair.prompt():get('genPrompt').value.trim();
+    if(removing&&(repair.draft.placement.token!==boardToken()||layoutSteps.length||edits().length)){
+      status('原画板已更改。请重新在当前画面上涂抹。',true);return;
+    }
     if(amount===null||!validText(prompt))return;
-    const images=type==='image'?refs.items.slice():[];
+    const images=imagesForRequest().slice();
     if(images.length>m.limit)return;
     const pending=images.filter(r=>!refs.available(r));
-    const destination=type==='image'&&get('genAuto').checked?boardToken():null;
+    const destination=!removing&&type==='image'&&get('genAuto').checked?boardToken():null;
     const extra=pending.reduce((sum,r)=>sum+r.cost,0);
     const body={type,prompt,channel:m.channel,model:m.model,ratio:get('genRatio').value,
       quality:get('genQuality').value,duration:Number(get('genSeconds').value),cost:amount};
     const title=m.label+' · '+body.quality+' · '+body.ratio+(body.duration?' · '+body.duration+' 秒':'');
     const notice=images.length?'\n使用 '+images.length+' 张参考图，其中新上传 '+pending.length+' 张。只上传预览里的图片，素材保留 3 天。\n素材费 '+extra+' 积分，生成费 '+amount+' 积分。素材上传成功后单独扣费。':'';
-    if(!confirm(title+notice+'\n本次预计扣除 '+(amount+extra)+' 积分，确定提交吗？'))return;
+    const purpose=removing?'\n发送涂抹范围和周围画面，返回后在本机按笔迹合成。':'';
+    const fees=router?'\n将向 OpenRouter 发送提示词和 '+images.length+' 张图片。费用依模型和输出而定，使用你的 OpenRouter 额度。':notice+'\n本次预计扣除 '+(amount+extra)+' 积分。';
+    if(!confirm(title+purpose+fees+'确定提交吗？'))return;
     const generation=version;
     let submitted=false,paid=0;
     creating=true;update();status('正在核对价格并提交，请勿刷新…');
     try{
+      if(router){
+        submitted=true;status('正在通过 OpenRouter 生成，请保持页面打开…');
+        const data=await call('router-image',{...body,qualityField:m.qualityField,fixedRatio:m.fixedRatio,images:images.map(r=>r.blob),confirm:true});
+        if(generation!==version)return;
+        clearPreview();status('已生成，请及时保存。');
+        showResult(data,{type,destination,placement:images[0]?.placement,repair:removing?repair.draft:null});return;
+      }
       if(images.length){
         const live=await call('models',{});
         if(generation!==version)return;
@@ -296,12 +383,16 @@ export function createStudio(opener,call,onSettings){
       const result=await call('create',{...body,confirm:true,requestId:crypto.randomUUID()});
       if(generation!==version)return;
       clearPreview();
-      job={type,destination,cost:result.cost+paid,placement:images[0]?.placement,ticket:{taskId:result.taskId,proof:result.proof},polls:0};
+      job={type,destination,repair:removing?repair.draft:null,cost:result.cost+paid,placement:images[0]?.placement,ticket:{taskId:result.taskId,proof:result.proof},polls:0};
       status('任务已受理 · '+job.cost+' 积分。请保持页面打开，稍后自动查询。');
       schedule();
     }catch(error){
       if(generation!==version)return;
       const billed=paid?'已上传素材扣除 '+paid+' 积分。':'';
+      if(router){
+        status(error.message==='router_funds'?'OpenRouter 额度不足，请核对余额。':'生成未返回可用结果。请先查看 OpenRouter 使用记录，避免重复扣费。',true);
+        return;
+      }
       if(error.message==='invalid_reference')for(const r of images)delete r.receipt;
       status(billed+(['price_changed','upload_price_changed'].includes(error.message)?'模型、限额或价格已变更。请刷新后重新确认。':
         error.message==='invalid_reference'?'参考图链接已失效，请重新确认。':
@@ -310,6 +401,7 @@ export function createStudio(opener,call,onSettings){
     }finally{if(generation===version){creating=false;update();}}
   }
   get('genImage').onclick=()=>chooseType('image');
+  get('genRepair').onclick=()=>chooseType('image',true);
   get('genVideo').onclick=()=>chooseType('video');
   get('genLine').onchange=chooseModel;
   get('genModel').onchange=chooseParams;
@@ -321,9 +413,10 @@ export function createStudio(opener,call,onSettings){
     if(job&&!confirm('更换接口会停止本页查询，已提交的任务仍会运行。继续吗？'))return;
     onSettings();
   };
-  return {root,reset,hide,show(shared,ready){
-    connected=ready;root.hidden=false;opener.setAttribute('aria-expanded','true');
-    get('aiSource').textContent=ready?(shared?'后台已验证':'个人接口'):'未连接';
+  return {root,reset,hide,show(shared,ready,oauth=false){
+    connected=ready;router=oauth;root.hidden=false;opener.setAttribute('aria-expanded','true');
+    if(router)type='image';
+    get('aiSource').textContent=router?'OpenRouter':ready?(shared?'后台已验证':'个人接口'):'未连接';
     get('genConnect').hidden=ready;
     get('genNote').hidden=get('genActions').hidden=!ready;
     for(const fields of root.querySelectorAll('.ai-fields'))fields.hidden=!ready;

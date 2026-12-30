@@ -1,10 +1,14 @@
 import {complete,connection,probeMedia} from './ai-protocol.mjs';
 import {mediaRequest} from './ai-media.mjs';
+import {routerRequest} from './ai-router.mjs';
 
 // This is the only browser worker allowed to contact the user's own service.
 // A new instance is created for a single explicit request.
 self.onmessage=async({data})=>{
   try{
+    if(data.router||data.action==='router-exchange'){
+      self.postMessage(await routerRequest(data));return;
+    }
     if(data.action==='preview'){
       const url=new URL(data.url);
       if(url.protocol!=='https:')throw Error('invalid');
@@ -23,6 +27,6 @@ self.onmessage=async({data})=>{
     const text=profile.kind==='generation-test'?await probeMedia(profile,data.type,signal):await complete(profile,data.text,signal);
     self.postMessage({text});
   }catch(error){
-    self.postMessage({error:['price_changed','rate_limit','invalid_input','invalid_reference','upload_failed','upload_price_changed'].includes(error.message)?error.message:'personal'});
+    self.postMessage({error:['price_changed','rate_limit','invalid_input','invalid_reference','upload_failed','upload_price_changed','router_expired','router_funds','router_empty','router_request'].includes(error.message)?error.message:'personal'});
   }finally{self.close();}
 };

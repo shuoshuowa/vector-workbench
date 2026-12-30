@@ -44,6 +44,54 @@
 #aiStudio #genNote,#aiStudio #genStatus {font-size:12px;}
 #genStatus:empty {display:none;}
 #aiStudio #genStatus.invalid {color:#a63523;}
+#aiStudio:not(.router-active) .ai-choices,#aiPanel>.ai-choices {grid-template-columns:repeat(3,minmax(0,1fr));}
+#aiStudio .ai-choices button {font-size:13px;padding:6px 2px;}
+#aiOAuthFields h3 {font-size:16px;margin-top:20px;}
+#aiOAuthFields a {color:var(--accent);font-size:13px;}
+#genAuth {width:100%;margin-top:8px;font-size:13px;border:1px solid var(--line);min-height:36px;}
+#repairPanel {margin-top:14px;}
+.repair-pick {display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.repair-pick button {font-size:13px;background:var(--tint);color:var(--accent);border:1px solid #d6cffb;min-height:38px;padding:5px;}
+#aiStudio #repairHelp,#aiStudio #repairInfo {font-size:12px;margin:8px 0;}
+#repairDraft {display:grid;grid-template-columns:126px 1fr;gap:12px;margin-top:12px;align-items:center;font-size:13px;}
+#repairEdit {display:grid;position:relative;place-items:center;background:#eef0f6;overflow:hidden;padding:0;}
+#repairEdit canvas {max-width:100%;height:104px;object-fit:contain;}
+#repairEdit span {position:absolute;inset:auto 0 0;color:white;background:#11172bc9;padding:4px;font-size:12px;}
+#repairClear {color:var(--accent);font-size:12px;padding:3px 0;}
+#repairCompare {width:100%;touch-action:none;user-select:none;font-size:12px;border:1px solid var(--line);}
+#genPreview[title] {cursor:zoom-in;}
+.ai-ref-preview .ai-actions {margin-top:12px;}
+#repairEditor {padding:0;width:min(1280px,96vw);height:min(900px,94dvh);max-width:none;max-height:none;overflow:hidden;}
+#repairEditor[open] {display:flex;flex-direction:column;}
+#repairEditor .mask-head [disabled] {opacity:.35;}
+.paint-layout {display:grid;grid-template-columns:minmax(0,1fr) 228px;min-height:0;flex:1;}
+#paintViewport {min-height:0;overflow:auto;overscroll-behavior:contain;background:#e6e9f1;touch-action:none;outline:none;user-select:none;}
+.paint-plane {width:max-content;height:max-content;min-width:100%;min-height:100%;padding:16px;display:grid;place-items:center;overflow:hidden;}
+#paintBoard {position:relative;box-shadow:0 1px 6px #2223;background:conic-gradient(#fff 25%,#d9deea 0 50%,#fff 0 75%,#d9deea 0) 0 0/20px 20px;}
+#paintBoard img,#paintInk {position:absolute;inset:0;width:100%;height:100%;max-width:none;}
+#paintInk {opacity:.58;cursor:none;}
+#paintViewport:active:not(.move) {cursor:none;}
+#paintViewport.move,#paintViewport.move #paintInk {cursor:grab;}
+#paintRing {position:absolute;pointer-events:none;transform:translate(-50%,-50%);border-radius:50%;border:1px solid white;outline:1px solid #121522;}
+.paint-options {padding:16px;overflow:auto;border-left:1px solid var(--line);}
+.paint-options .ai-choices button {padding:5px 3px;font-size:13px;}
+.paint-options p {margin:12px 0;font-size:12px;line-height:1.65;color:var(--muted);}
+.paint-options #paintStatus {color:#a63523;}
+.paint-zoom {display:flex;justify-content:center;align-items:center;gap:4px;margin:14px 0;border-block:1px solid var(--line);padding:5px 0;}
+.paint-zoom button {font-size:14px;padding:6px 10px;}
+#paintHand[aria-pressed=true] {color:var(--accent);background:var(--tint);}
+@media(max-width:720px){
+  #repairEditor {width:100vw;height:100dvh;border-radius:0;}
+  .paint-layout {grid-template-columns:100%;grid-template-rows:minmax(0,1fr) auto;}
+  .paint-options {display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:10px;padding:12px;max-height:36dvh;}
+  .paint-options .mask-setting,.paint-options .paint-zoom,.paint-options p {margin:0;}
+  .paint-options .mask-setting {grid-row:2;}
+  .paint-options .mask-actions {grid-column:2;grid-row:1;}
+  .paint-options .paint-help,.paint-options #paintStatus:empty {display:none;}
+  #paintStatus {grid-column:1/-1;}
+  #repairEditor .mask-head button {padding:5px;font-size:12px;}
+  #repairEditor h2 {font-size:14px;}
+}
 #genResult {margin-top:12px;}
 #genPreview {width:100%;max-height:300px;object-fit:contain;border-radius:6px;background:#f1f3f7;}
 #genResult .ai-actions {margin-top:10px;}

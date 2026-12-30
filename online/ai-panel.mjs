@@ -1,5 +1,6 @@
 import {connection,validText} from './ai-protocol.mjs';
 import {createStudio} from './ai-studio.mjs';
+import {authorize} from './ai-auth.mjs';
 
 const get=id=>document.getElementById(id);
 const opener=document.createElement('button');
@@ -21,8 +22,15 @@ modal.innerHTML=`
   <div class="ai-choices" role="group" aria-label="选择连接方式">
     <button type="button" id="aiPersonal">个人接口</button>
     <button type="button" id="aiHosted">后台接口</button>
+    <button type="button" id="aiOAuth">授权登录</button>
   </div>
   <form id="aiForm" autocomplete="off" novalidate>
+    <section id="aiOAuthFields" hidden>
+      <h3>OpenRouter</h3>
+      <p>登录并授权后读取账户可用的图片模型，包括可用的 GPT Image 等模型。生成费用由 OpenRouter 结算，不能使用 ChatGPT 订阅抵扣。</p>
+      <p>授权会在 OpenRouter 创建一把个人密钥。建议有效期 1 小时，可在授权页调整。快改只在当前页面内存中使用它，刷新后需重新授权。</p>
+      <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">管理或撤销 OpenRouter 密钥 ↗</a>
+    </section>
     <section id="aiLocalFields">
       <p>浏览器直接连接你填写的服务。没有接口也可以正常编辑文件。</p>
       <label>接口类型<select id="aiKind"><option value="chat">文字对话</option><option value="generation">图片 / 视频 · 正式生成</option><option value="generation-test">图片 / 视频 · 测试线路</option></select></label>
@@ -59,11 +67,12 @@ modal.innerHTML=`
   </details>`;
 document.body.append(modal);
 const studio=createStudio(opener,generationRequest,shared=>{
-  studio.reset();switchMode(shared??!!access);modal.showModal();
+  studio.reset();switchMode(shared??(oauthKey?'oauth':!!access));modal.showModal();
 });
 
 const storage='vq-ai-personal-v1';
 let personal=null,access='',hosted=false,hostedKind='',busy=false,controller=null;
+let oauth=false,oauthKey='';
 try{personal=connection(JSON.parse(sessionStorage.getItem(storage)));}catch{}
 const saved=()=>{try{return !!sessionStorage.getItem(storage);}catch{return false;}};
 function note(text,error=false){
@@ -71,16 +80,18 @@ function note(text,error=false){
   get('aiMessage').classList.toggle('invalid',error);
 }
 function render(){
-  const active=hosted?!!access:!!personal;
+  const active=oauth?!!oauthKey:hosted?!!access:!!personal;
   const media=(hosted?hostedKind:personal?.kind)==='generation-test';
-  const creation=(hosted?hostedKind:personal?.kind)==='generation';
+  const creation=oauth||(hosted?hostedKind:personal?.kind)==='generation';
   get('aiTitle').textContent='AI 接口设置';
   get('aiCreate').hidden=!active||!creation;
-  get('aiLocalFields').hidden=hosted;
+  get('aiLocalFields').hidden=hosted||oauth;
+  get('aiOAuthFields').hidden=!oauth;
   get('aiSharedFields').hidden=!hosted;
-  get('aiPersonal').setAttribute('aria-pressed',!hosted);
+  get('aiPersonal').setAttribute('aria-pressed',!hosted&&!oauth);
+  get('aiOAuth').setAttribute('aria-pressed',oauth);
   get('aiHosted').setAttribute('aria-pressed',hosted);
-  get('aiSave').textContent=hosted?(access?'退出后台':'验证并使用'):'暂存并使用';
+  get('aiSave').textContent=oauth?(oauthKey?'断开本页授权':'登录 OpenRouter'):hosted?(access?'退出后台':'验证并使用'):'暂存并使用';
   get('aiCode').disabled=!!access;
   get('aiCodeLabel').hidden=!!access;
   get('aiTrial').hidden=!active||creation;
@@ -88,8 +99,8 @@ function render(){
   get('aiTextTrial').hidden=media;
   get('aiTrial').open=active&&media;
   get('aiTarget').textContent=hosted?'后台接口':personal?new URL(personal.url).host:'';
-  opener.dataset.active=access?'hosted':personal?'personal':'none';
-  opener.title=access?'AI 创作 · 后台已解锁':personal?'AI 创作 · 个人接口':'打开 AI 创作窗口';
+  opener.dataset.active=oauthKey||access?'hosted':personal?'personal':'none';
+  opener.title=oauthKey?'AI 创作 · OpenRouter':access?'AI 创作 · 后台已解锁':personal?'AI 创作 · 个人接口':'打开 AI 创作窗口';
 }
 function kindChanged(){
   const media=get('aiKind').value!=='chat';
@@ -99,12 +110,15 @@ function kindChanged(){
 function enterStudio(){
   if(modal.open)modal.close();
   hosted=!!access;
-  studio.show(!!access,(access?hostedKind:personal?.kind)==='generation');
+  studio.show(!!access,!!oauthKey||(access?hostedKind:personal?.kind)==='generation',!!oauthKey);
 }
 get('aiCreate').onclick=enterStudio;
 get('aiKind').onchange=kindChanged;
 function switchMode(shared){
   if(busy)return;
+  oauth=shared==='oauth';
+  if(!oauth)oauthKey='';
+  shared=shared===true;
   if(!shared){access='';hostedKind='';}
   hosted=shared;
   get('aiKind').value=personal?.kind||'chat';kindChanged();
@@ -117,10 +131,11 @@ function switchMode(shared){
   get('aiText').value=get('aiAnswer').textContent='';
   render();
   note(access?'后台接口已解锁。':shared?'验证前仍使用个人接口。':personal?'当前使用个人接口。':'默认使用个人接口，配置仅在本页暂存。');
+  if(oauth)note(oauthKey?'已授权。断开仅清除本页凭据，撤销请到 OpenRouter。':'登录后将自动读取图片模型。');
 }
 function setBusy(value){
   busy=value;
-  for(const id of ['aiSave','aiClear','aiPersonal','aiHosted','aiSend','aiImageTest','aiVideoTest'])get(id).disabled=value;
+  for(const id of ['aiSave','aiClear','aiPersonal','aiHosted','aiOAuth','aiSend','aiImageTest','aiVideoTest'])get(id).disabled=value;
   get('aiForm').inert=value;
 }
 async function service(path,code,body,signal){
@@ -151,10 +166,21 @@ function direct(data,signal){
   });
 }
 async function generationRequest(action,body){
-  const signal=AbortSignal.timeout(50000);
+  const signal=AbortSignal.timeout(action==='router-image'?310000:50000);
   if(action==='preview'){
     try{return await direct({action,url:body.url},signal);}
     catch(e){if(!hosted||!body.proof)throw e;}
+  }
+  if(oauthKey){
+    if(!['router-image','models'].includes(action))throw Error('invalid_input');
+    try{return await direct({action,body,router:true,key:oauthKey},signal);}
+    catch(e){
+      if(e.message==='router_expired'){
+        oauthKey='';studio.reset();switchMode('oauth');note('授权失效，请重新登录。',true);
+        if(!modal.open)modal.showModal();
+      }
+      throw e;
+    }
   }
   if(!hosted)return direct({profile:personal,action,body},signal);
   try{return await service(action,access,body,signal);}
@@ -182,6 +208,23 @@ function failure(error){
 get('aiForm').onsubmit=async event=>{
   event.preventDefault();
   if(busy)return;
+  if(oauth){
+    if(oauthKey){
+      oauthKey='';studio.reset(true);switchMode('oauth');note('已断开本页授权。需要彻底撤销时，请在 OpenRouter 删除相应密钥。');
+      return;
+    }
+    const request=controller=new AbortController();
+    setBusy(true);note('请在新窗口中完成授权，关闭本对话框可取消。');
+    try{
+      const result=await authorize(request.signal,direct);
+      if(!request.signal.aborted&&modal.open){
+        oauthKey=result.key;studio.reset();render();enterStudio();
+      }
+    }catch(e){
+      if(modal.open)note(e.message==='popup'?'浏览器阻止了授权窗口，请允许本站弹窗。':'未完成授权。请检查网络或重新登录。',true);
+    }finally{controller=null;setBusy(false);}
+    return;
+  }
   if(!hosted){
     const profile=connection({kind:get('aiKind').value,url:get('aiURL').value,model:get('aiModel').value,key:get('aiKey').value});
     if(!profile||new URL(profile.url).origin===location.origin){
@@ -241,6 +284,7 @@ get('aiClear').onclick=()=>{
 };
 get('aiPersonal').onclick=()=>switchMode(false);
 get('aiHosted').onclick=()=>switchMode(true);
+get('aiOAuth').onclick=()=>switchMode('oauth');
 get('aiForm').oninput=()=>{
   if(!hosted){get('aiTrial').hidden=get('aiCreate').hidden=true;note('暂存后使用这次修改。');}
 };
@@ -253,7 +297,7 @@ modal.onclose=()=>{
 opener.onclick=()=>{
   if(busy)return;
   if(!studio.root.hidden){studio.hide();return;}
-  if((access?hostedKind:personal?.kind)==='generation'||(!personal&&!access))enterStudio();
+  if(oauthKey||(access?hostedKind:personal?.kind)==='generation'||(!personal&&!access))enterStudio();
   else{switchMode(!!access);modal.showModal();}
 };
 render();

@@ -147,6 +147,17 @@ async function action(a){
       if(roots.smartSources?.size)pages.smartSources=new Map([...(pages.smartSources||[]),...roots.smartSources]);
       const tree=M.clone(src);for(const n of tree.querySelectorAll('[data-vq]'))n.removeAttribute('data-vq');
       e.append(...tree.childNodes);p.append(e);const b=M.box(p,e),s=Math.min(1,v.width*.8/b.w,v.height*.8/b.h);M.geom(p,e,{x:(v.width-b.w*s)/2,y:(v.height-b.h*s)/2,w:b.w*s,h:b.h*s});break;}
+    case 'repairPatch':{
+      const source=files.get(a.asset),mask=files.get(a.maskAsset),box=a.placement;
+      try{
+        if(!source||!mask||!box||box.token!==boardList()[idx]?.token)throw Error('画板已更改，请重新选择修补区域。');
+        if(![box.x,box.y,box.w,box.h].every(Number.isFinite)||box.w<=0||box.h<=0)throw Error('修补区域无效。');
+        const [data,gray]=await Promise.all([F.dataURL(source),F.dataURL(mask)]);
+        e=M.mark(M.make('image',{x:box.x,y:box.y,width:box.w,height:box.h,href:data,preserveAspectRatio:'none'}),'image','AI 局部修补');
+        p.append(e);PixelMask.change(p,e,'set',gray);
+      }finally{files.delete(a.asset);files.delete(a.maskAsset);}
+      break;
+    }
     case 'addPicture':case 'picture':{const f=files.get(a.asset);if(!f)throw Error('请重新选取图片');const data=await F.dataURL(f),im=await F.image(data),ratio=Math.min(v.width*.65/im.width,v.height*.65/im.height,25.4/96),w=im.width*ratio,h=im.height*ratio;
       let rect={x:(v.width-w)/2,y:(v.height-h)/2,width:w,height:h};
       const box=a.placement;

@@ -18,9 +18,11 @@ let html=fs.readFileSync(path.join(src,'index.html'),'utf8')
 html=html.replace('<body>','<body class="starting">');
 html=replace(html,'<title>矢量快改</title>','<title>矢量快改 AI</title>');
 html=replace(html,'</head>','<link rel="stylesheet" href="/ai-panel.css"><script type="module" src="/ai-panel.mjs"></script></head>');
-for(const name of ['ai-panel.css','ai-panel.mjs','ai-client.mjs','ai-protocol.mjs','ai-media.mjs','ai-studio.mjs','ai-upload.mjs','ai-references.mjs']){
+for(const name of ['ai-panel.css','ai-panel.mjs','ai-client.mjs','ai-protocol.mjs','ai-media.mjs','ai-studio.mjs','ai-upload.mjs','ai-references.mjs','ai-repair.mjs','ai-paint.mjs','ai-router.mjs','ai-auth.mjs','ai-callback.mjs']){
   fs.copyFileSync(path.join(__dirname,name),path.join(out,name));
 }
+fs.mkdirSync(path.join(out,'auth','complete'),{recursive:true});
+fs.copyFileSync(path.join(__dirname,'ai-callback.html'),path.join(out,'auth','complete','index.html'));
 fs.writeFileSync(path.join(out,'index.html'),html);
 fs.mkdirSync(path.join(out,'examples'),{recursive:true});
 for(const file of ['fold-guide.pdf','fold-cover.svg','fold-instructions.svg']){
