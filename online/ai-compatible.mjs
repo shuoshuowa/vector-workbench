@@ -152,6 +152,8 @@ export async function compatibilityRequest(profile,action,body,signal,send=fetch
   }else if(sizes[body.ratio])params.size=sizes[body.ratio];
   if(body.quality&&body.quality!=='默认')params.quality=body.quality;
   const images=body.images||[];
+  if(body.editMask&&(images.length!==1||!(body.editMask instanceof Blob)||body.editMask.type!=='image/png'))
+    throw Error('invalid_input');
   let result;
   if(images.length){
     const form=new FormData();
@@ -160,6 +162,7 @@ export async function compatibilityRequest(profile,action,body,signal,send=fetch
       if(!(blob instanceof Blob)||blob.type!=='image/png')throw Error('invalid_input');
       form.append(images.length>1?'image[]':'image',blob,'reference-'+(i+1)+'.png');
     }
+    if(body.editMask)form.append('mask',body.editMask,'edit-mask.png');
     result=await request('/images/edits',form);
   }else result=await request('/images/generations',params);
   const image=result.data?.[0];

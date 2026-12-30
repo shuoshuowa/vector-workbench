@@ -1,5 +1,6 @@
 import {paintRepair} from './ai-paint.mjs';
 import {uploadCost} from './ai-upload.mjs';
+import {drawPatch,identity} from './repair-alignment.mjs';
 
 const token=()=>doc()&&VectorBrowser.artboards()[doc().page]?.token;
 const canvas=(w,h)=>PixelMask.canvas(w,h);
@@ -24,13 +25,22 @@ export function coverage(ink,soft,alpha){
   if(!ink||!alpha)return 0;
   return Math.min(ink,alpha,Math.max(1,Math.round(soft*soft/255)));
 }
-function guideCanvas(draft,rect,kind){
+export function guideCanvas(draft,rect,kind){
   const scale=Math.min(1,2048/Math.max(rect.w,rect.h));
   const width=Math.max(1,Math.round(rect.w*scale)),height=Math.max(1,Math.round(rect.h*scale));
   const c=canvas(width,height),g=c.getContext('2d');
   const mask=kind==='mask';
   g.fillStyle=mask?'black':'white';g.fillRect(0,0,width,height);
   g.scale(width/rect.w,height/rect.h);g.translate(-rect.x,-rect.y);
+  if(kind==='edit-mask'){
+    // The native edit endpoint expects transparent holes and an opaque
+    // protected area. Match the exact raster grid of the uploaded image.
+    g.globalCompositeOperation='destination-out';g.drawImage(draft.mask,0,0);
+    const data=g.getImageData(0,0,width,height);
+    for(let i=3;i<data.data.length;i+=4)data.data[i]=data.data[i]<255?0:255;
+    g.putImageData(data,0,0);
+    return c;
+  }
   if(!mask)g.drawImage(draft.photo,0,0);
   if(kind!=='source'){
     const stencil=canvas(draft.mask.width,draft.mask.height),ctx=stencil.getContext('2d');
@@ -45,13 +55,13 @@ async function reference(draft,rect,kind){
   const blob=await png(c);c.width=1;
   return {blob,cost:uploadCost(blob.size),preview:URL.createObjectURL(blob)};
 }
-export async function composeRepair(draft,generated){
+export async function composeRepair(draft,generated,transform=identity()){
   const {photo,mask,rect,feather,placement}=draft;
   const w=mask.width,h=mask.height;
   const base=canvas(w,h),g=base.getContext('2d',{willReadFrequently:true});g.drawImage(photo,0,0);
   const before=g.getImageData(0,0,w,h);
   const layer=canvas(w,h),patch=layer.getContext('2d');
-  patch.drawImage(generated,rect.x,rect.y,rect.w,rect.h);
+  drawPatch(patch,generated,rect,transform);
   const gray=canvas(w,h),m=gray.getContext('2d',{willReadFrequently:true});
   if(feather)m.filter='blur('+feather+'px)';
   m.drawImage(mask,0,0);m.filter='none';
@@ -73,7 +83,7 @@ export async function composeRepair(draft,generated){
   g.drawImage(layer,0,0);
   const merged=await png(base);
   gray.width=alpha.width=layer.width=base.width=1;
-  return {merged,layerBlob,grayBlob,placement};
+  return {merged,layerBlob,grayBlob,placement,transform};
 }
 export async function insertRepair(result){
   if(!doc()||token()!==result.placement.token||working||edits().length||layoutSteps.length||
@@ -118,6 +128,7 @@ export function createRepair(root,current,change,status){
       <div><strong id="repairScope"></strong><p id="repairInfo"></p><button id="repairClear" type="button">清除区域</button></div>
     </div>
     <p id="repairHelp">红色笔迹标记修改范围。AI 会参考周围画面，未涂抹部分保留原图。</p>
+    <label id="repairNativeLabel" hidden><input type="checkbox" id="repairNative" checked>使用接口原生蒙版</label>
     <label>修改要求（选填）<textarea id="repairPrompt" rows="2" maxlength="1500" placeholder="留空自动移除杂物，补齐周围纹理"></textarea></label>`;
   root.querySelector('#aiParameters .ai-choices').after(panel);
   const get=id=>panel.querySelector('#'+id);
@@ -157,25 +168,31 @@ export function createRepair(root,current,change,status){
     }
   }
   async function prepare(){
-    if(!draft||busy||panel.hidden)return;
     const model=current();
+    const native=model?.compatible&&/gpt[-_]image/i.test(model.model);
+    get('repairNativeLabel').hidden=!native;
+    if(!draft||busy||panel.hidden)return;
     if(!model?.limit)return;
     const {width,height}=draft.mask;
     const rect=contextRect(width,height,draft.bounds,model.ratios);
-    const pair=model.limit>=2,format=rect.ratio+'-'+pair;
+    const editMask=native&&get('repairNative').checked;
+    const pair=model.limit>=2,format=rect.ratio+'-'+(editMask?'native':pair?'pair':'marked');
     if(draft.format===format)return;
     const original=draft,version=epoch;
     busy=true;change();
     try{
-      const items=await Promise.all((pair?['source','mask']:['marked']).map(k=>reference(original,rect,k)));
+      const kinds=editMask?['source']:pair?['source','mask']:['marked'];
+      const maskBlob=editMask?await png(guideCanvas(original,rect,'edit-mask')):null;
+      const items=await Promise.all(kinds.map(k=>reference(original,rect,k)));
       if(version!==epoch||original!==draft){for(const item of items)URL.revokeObjectURL(item.preview);return;}
       for(const item of draft.items)URL.revokeObjectURL(item.preview);
-      Object.assign(draft,{items,rect,format});
-      get('repairInfo').textContent=pair?'发送局部原图和黑白蒙版。只回填笔迹内的内容。':'该模型支持单图，将发送带标记的局部图。';
+      Object.assign(draft,{items,rect,format,maskBlob});
+      get('repairInfo').textContent=editMask?'将发送局部原图和独立的透明蒙版。':pair?'发送局部原图和黑白蒙版。只回填笔迹内的内容。':'该模型支持单图，将发送带标记的局部图。';
     }catch{original.format='';status('准备蒙版失败，请重新涂抹。',true);}
     finally{busy=false;change();}
   }
   get('repairEdit').onclick=()=>paint('edit');
+  get('repairNative').onchange=prepare;
   get('repairBoard').onclick=()=>paint('board');
   get('repairLayer').onclick=()=>paint('layer');
   get('repairClear').onclick=()=>{release();change();status('');};
@@ -185,7 +202,7 @@ export function createRepair(root,current,change,status){
     reset(clear){epoch++;if(clear){release();get('repairPrompt').value='';}else for(const r of draft?.items||[])delete r.receipt;},
     prompt(){
       const task=get('repairPrompt').value.trim()||'彻底移除标记区域中的物体、文字或污点，用周围纹理自然补全被遮挡的背景。';
-      const guide=draft.items.length===2?'图1是原始画面，图2是与图1严格对齐的黑白蒙版。只修改图2的白色部分，黑色部分保留。':'仅修改亮洋红色标记覆盖的部分，彻底去掉标记颜色。';
+      const guide=draft.maskBlob?'仅编辑蒙版透明区域，保留其余画面。':draft.items.length===2?'图1是原始画面，图2是与图1严格对齐的黑白蒙版。只修改图2的白色部分，黑色部分保留。':'仅修改亮洋红色标记覆盖的部分，彻底去掉标记颜色。';
       return guide+'编辑要求：'+task+' 保持相机、构图、比例、材质、光线与边缘像素位置一致，禁止平移、缩放、裁切。只输出修补完成的同尺寸彩色图，不输出标记、蒙版、边框或说明。';
     }
   };

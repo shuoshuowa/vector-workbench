@@ -17,11 +17,13 @@ let html=fs.readFileSync(path.join(src,'index.html'),'utf8')
  .replace('<div id="upgrade"','<div id="formatNotice" hidden style="padding:5px 12px;font-size:12px;color:#684d20;background:#fff6de">该页含混合模式或透明蒙版，浏览器预览及改动后的输出可能与原稿有差异。</div><div id="upgrade"').replace('<form method="dialog"><button class="primary">关闭','<p>PDF 可在 Illustrator 中继续编辑。支持打开 PDF 兼容 AI。EPS 输出会将文字转为轮廓。PSD 可导出全部原生画板。Shift+O 切换画板工具；在 Illustrator 运行画板包内脚本可还原画板并另存为 AI。</p><p><a href="/licenses/index.html" target="_blank" rel="noopener">版权与第三方许可</a></p><form method="dialog"><button class="primary">关闭');
 html=html.replace('<body>','<body class="starting">');
 html=replace(html,'<title>矢量快改</title>','<title>矢量快改 AI</title>');
-html=replace(html,'</head>','<link rel="stylesheet" href="/ai-panel.css"><script type="module" src="/ai-panel.mjs"></script></head>');
+html=replace(html,'</head>','<link rel="stylesheet" href="/ai-panel.css"><link rel="stylesheet" href="/repair-adjust.css"><script type="module" src="/ai-panel.mjs"></script></head>');
 for(const name of ['ai-panel.css','ai-panel.mjs','ai-client.mjs','ai-protocol.mjs','ai-media.mjs','ai-studio.mjs','ai-upload.mjs','ai-references.mjs','ai-repair.mjs','ai-paint.mjs','ai-discovery.mjs','ai-compatible.mjs','ai-progress.mjs','ai-session.mjs']){
   fs.copyFileSync(path.join(__dirname,name),path.join(out,name));
 }
 fs.writeFileSync(path.join(out,'index.html'),html);
+for(const name of ['repair-alignment.mjs','repair-adjust.mjs','repair-adjust.css'])
+  fs.copyFileSync(path.join(__dirname,name),path.join(out,name));
 fs.mkdirSync(path.join(out,'examples'),{recursive:true});
 for(const file of ['fold-guide.pdf','fold-cover.svg','fold-instructions.svg']){
   fs.copyFileSync(path.join(__dirname,'..','examples',file),path.join(out,'examples',file));

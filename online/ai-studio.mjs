@@ -1,6 +1,8 @@
 import {quote,validText} from './ai-media.mjs';
 import {createReferences} from './ai-references.mjs';
 import {createRepair,composeRepair,insertRepair} from './ai-repair.mjs';
+import {autoAlign} from './repair-alignment.mjs';
+import {adjustRepair} from './repair-adjust.mjs';
 import {qualityLabel,outputOptions} from './ai-compatible.mjs';
 import {createProgress} from './ai-progress.mjs';
 
@@ -50,6 +52,7 @@ export function createStudio(opener,call,onSettings,onModelChoice=()=>{}){
       <p id="genPrior" hidden>上一次的生成结果</p>
       <img id="genPreview" hidden alt="本次生成的图片">
       <button type="button" id="repairCompare" hidden>按住看修补前</button>
+      <button type="button" id="repairAdjustOpen" hidden>微调对齐</button>
       <label id="genAlignLabel" hidden><input type="checkbox" id="genAlign" checked>按首张参考图的位置和范围插入</label>
       <div class="ai-actions">
         <a id="genDownload" target="_blank" rel="noreferrer noopener">打开原文件 ↗</a>
@@ -191,6 +194,7 @@ export function createStudio(opener,call,onSettings,onModelChoice=()=>{}){
     if(connected&&!loading&&!job)status(lines.length?'':'当前没有可用的'+label()+'模型。',!lines.length);
   }
   function clearPreview(){
+    get('repairAdjustOpen').onclick=null;get('repairAdjustOpen').hidden=true;
     if(compareURL)URL.revokeObjectURL(compareURL);
     compareURL=null;
     repairResult=false;get('repairCompare').hidden=true;
@@ -238,8 +242,11 @@ export function createStudio(opener,call,onSettings,onModelChoice=()=>{}){
       if(revision!==version)return;
       url=URL.createObjectURL(raw);
       const generated=new Image();generated.src=url;await generated.decode();
+      progress.stage('busy','正在对齐修补边缘');
+      const automatic=await autoAlign(task.repair,generated);
+      if(revision!==version)return;
       progress.stage('busy','正在合成修补图层');
-      const result=await composeRepair(task.repair,generated);
+      let result=await composeRepair(task.repair,generated,automatic);
       if(revision!==version)return;
       const img=get('genPreview'),link=get('genDownload'),compare=get('repairCompare'),insert=get('genInsert');
       repairResult=true;
@@ -261,15 +268,31 @@ export function createStudio(opener,call,onSettings,onModelChoice=()=>{}){
       compare.onpointerdown=e=>{e.preventDefault();compare.setPointerCapture(e.pointerId);img.src=compareURL;};
       compare.onlostpointercapture=()=>{img.src=preview;};
       get('genResult').hidden=img.hidden=compare.hidden=insert.hidden=false;
+      const adjust=get('repairAdjustOpen');
+      adjust.hidden=false;adjust.disabled=false;
+      adjust.onclick=async()=>{
+        if(finishing||creating||job)return;
+        try{
+          const next=await adjustRepair(task.repair,generated,result,automatic);
+          if(!next||revision!==version)return;
+          finishing=true;adjust.disabled=insert.disabled=true;update();
+          const revised=await composeRepair(task.repair,generated,next);
+          if(revision!==version)return;
+          result=revised;URL.revokeObjectURL(preview);preview=URL.createObjectURL(result.merged);
+          img.src=link.href=preview;status('对齐位置已更新。检查后点击「应用修补」。');
+        }catch{status('调整失败，已保留之前的预览。',true);}
+        finally{if(revision===version){finishing=false;adjust.disabled=insert.disabled=false;update();}}
+      };
       insert.disabled=false;insert.textContent='应用修补';
       insert.onclick=async()=>{
         insert.disabled=true;
         try{
           await insertRepair(result);
+          adjust.hidden=true;adjust.onclick=null;
           insert.textContent='已应用';repair.reset(true);update();status('已添加带蒙版的修补图层，可撤销。');
         }catch(e){insert.disabled=false;status(e.message,true);}
       };
-      status('只保留笔迹内的结果。检查后点击「应用修补」。');
+      status(automatic.matched?'已按周围边缘自动对齐。可点「微调对齐」检查接缝。':'保留原始位置。如接缝错位，可点「微调对齐」。');
       progress.stage('done','修补完成','请预览后应用修补',100);
       requestAnimationFrame(()=>get('genResult').scrollIntoView({block:'nearest'}));
     }catch(e){
@@ -419,16 +442,20 @@ export function createStudio(opener,call,onSettings,onModelChoice=()=>{}){
     progress.start(title);
     get('genPrior').hidden=get('genResult').hidden;
     const generation=version;
+    // Each response keeps its original crop even if another model or
+    // aspect ratio is selected before the user adjusts or applies it.
+    const repairInput=removing?{...repair.draft,rect:{...repair.draft.rect},items:[]}:null;
     let submitted=false,paid=0;
     creating=true;update();status('正在核对价格并提交，请勿刷新…');
     try{
       if(m.compatible){
         progress.stage('busy',type==='image'?'等待网关出图':'正在提交视频任务','网关处理期间请保持页面打开');
         status('正在请求个人网关，请保持页面打开…');
-        const result=await call('create',{...body,confirm:true,images:images.map(item=>item.blob)});
+        const result=await call('create',{...body,confirm:true,images:images.map(item=>item.blob),
+          editMask:repairInput?.maskBlob});
         if(generation!==version)return;
         clearPreview();
-        const task={type,destination,compatible:true,summary:title,quality:qualityLabel(body.quality),placement:images[0]?.placement,repair:removing?repair.draft:null};
+        const task={type,destination,compatible:true,summary:title,quality:qualityLabel(body.quality),placement:images[0]?.placement,repair:repairInput};
         if(result.taskId){
           job={...task,ticket:{taskId:result.taskId},polls:0};
           progress.stage('busy','任务已受理',title);
@@ -460,7 +487,7 @@ export function createStudio(opener,call,onSettings,onModelChoice=()=>{}){
       const result=await call('create',{...body,confirm:true,requestId:crypto.randomUUID()});
       if(generation!==version)return;
       clearPreview();
-      job={type,destination,summary:title,quality:qualityLabel(body.quality),repair:removing?repair.draft:null,cost:result.cost+paid,placement:images[0]?.placement,ticket:{taskId:result.taskId,proof:result.proof},polls:0};
+      job={type,destination,summary:title,quality:qualityLabel(body.quality),repair:repairInput,cost:result.cost+paid,placement:images[0]?.placement,ticket:{taskId:result.taskId,proof:result.proof},polls:0};
       progress.stage('busy','任务已受理',title);
       status('任务已受理 · '+job.cost+' 积分。请保持页面打开，稍后自动查询。');
       schedule();
