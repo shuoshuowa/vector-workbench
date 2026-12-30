@@ -28,7 +28,7 @@ modal.innerHTML=`
       <p>浏览器直连你填写的服务。测试和读取模型只查询目录，不发送提示词或图片。</p>
       <label>接口类型<select id="aiKind"><option value="chat">文字对话</option><option value="generation">图片 / 视频 · 正式生成</option><option value="generation-test">图片 / 视频 · 测试线路</option></select></label>
       <label>接口地址<input id="aiURL" type="url" placeholder="基础地址或完整的对话接口地址" spellcheck="false" autocomplete="off"></label>
-      <small>支持 HTTPS 或本机地址，服务需允许浏览器跨域访问。</small>
+      <small id="aiProtocolHint">支持 HTTPS 或本机地址，服务需允许浏览器跨域访问。</small>
       <label>个人密钥<input id="aiKey" type="password" placeholder="本机服务无需密钥时可留空" maxlength="4096" autocomplete="new-password"></label>
       <div class="ai-probes">
         <button type="button" id="aiTestConnection" class="outline">测试连接</button>
@@ -36,6 +36,9 @@ modal.innerHTML=`
       </div>
       <div id="aiProbeResult" role="status" aria-live="polite" hidden></div>
       <label id="aiListLabel" hidden>可用模型<select id="aiModelPicker"></select></label>
+      <label id="aiPurposeLabel" hidden>模型用途<select id="aiPurpose">
+        <option value="">请选择生成类型</option><option value="image">生成图片</option><option value="video">生成视频</option>
+      </select></label>
       <small id="aiCapabilities" hidden></small>
       <label id="aiModelLabel">模型名称<input id="aiModel" placeholder="读取后选择，或手动填写模型名称" maxlength="200" spellcheck="false" autocomplete="off"></label>
       <label class="ai-remember"><input type="checkbox" id="aiRemember">刷新后在本标签页保留个人配置和密钥</label>
@@ -72,7 +75,7 @@ const studio=createStudio(opener,generationRequest,shared=>{
 
 const storage='vq-ai-personal-v1';
 let personal=null,access='',hosted=false,hostedKind='',busy=false,controller=null;
-let found=[],preferred=null;
+let found=[],preferred=null,route=null;
 try{
   const stored=JSON.parse(sessionStorage.getItem(storage));
   personal=connection(stored);
@@ -107,7 +110,8 @@ function render(){
 function kindChanged(){
   const media=get('aiKind').value!=='chat';
   get('aiModelLabel').hidden=media||!!found[get('aiModelPicker').value];
-  get('aiURL').placeholder=media?'填写原生 API 基础地址，包含 /openapi':'填写基础地址或完整的对话接口地址';
+  get('aiURL').placeholder=media?'填写服务地址，自动识别接口协议':'填写基础地址或完整的对话接口地址';
+  get('aiProtocolHint').textContent=media?'支持 /v1 兼容网关和 /openapi 原生接口。可填写完整地址。':'支持 HTTPS 或本机地址，服务需允许浏览器跨域访问。';
 }
 function enterStudio(){
   if(modal.open)modal.close();
@@ -165,12 +169,22 @@ function direct(data,signal){
   });
 }
 async function generationRequest(action,body){
-  const signal=AbortSignal.timeout(50000);
+  const signal=AbortSignal.timeout(route?.protocol==='v1'&&['create','video-file'].includes(action)?310000:50000);
   if(action==='preview'){
     try{return await direct({action,url:body.url},signal);}
     catch(e){if(!hosted||!body.proof)throw e;}
   }
-  if(!hosted)return direct({profile:personal,action,body},signal);
+  if(!hosted){
+    const profile=personal;
+    if(action==='models'){
+      const data=await direct({profile,action,body},signal);
+      if(new URL(data.base).origin!==new URL(profile.url).origin)throw Error('invalid_input');
+      if(profile===personal&&!hosted)route={protocol:data.protocol,url:data.base};
+      return data;
+    }
+    if(!route)throw Error('missing_models');
+    return direct({profile:{...profile,url:route.url},compatible:route.protocol==='v1',action,body},signal);
+  }
   try{return await service(action,access,body,signal);}
   catch(e){
     if(['access_denied','not_configured','mode_unavailable'].includes(e.message)){
@@ -189,6 +203,8 @@ function probeStatus(message,state){
 }
 function resetProbe(){
   found=[];preferred=null;
+  get('aiPurposeLabel').hidden=true;
+  get('aiPurpose').value='';
   get('aiModelPicker').replaceChildren();
   get('aiListLabel').hidden=get('aiCapabilities').hidden=true;
   get('aiCapabilities').textContent='';
@@ -205,12 +221,19 @@ function selectModel(){
   const item=found[get('aiModelPicker').value];
   const chat=get('aiKind').value==='chat';
   const info=get('aiCapabilities');
+  get('aiPurposeLabel').hidden=!item?.compatible||item.basis==='declared';
   get('aiModelLabel').hidden=!chat||!!item;
   info.hidden=!item;
   if(!item){if(chat)get('aiModel').focus();return;}
   if(chat){
     get('aiModel').value=item.model;
     info.textContent=item.details||'服务仅返回了模型名称。';
+  }else if(item.compatible){
+    const purpose=item.type==='unknown'?'':item.type;
+    get('aiPurpose').value=purpose;
+    preferred=purpose?{type:purpose,channel:item.channel,model:item.model}:null;
+    const basis=item.basis==='declared'?'网关已声明生成类型。':item.basis==='name'?'按名称推测用途，可手动调整。':'网关未标注生成用途，请确认模型支持后选择。';
+    info.textContent=basis+'费用以网关为准。';
   }else{
     preferred={type:item.type,channel:item.channel,model:item.model};
     const rates=item.qualities.map(q=>q.name+' · '+q.credits+' 积分'+(q.perSecond?'/秒':'')).join('，');
@@ -229,7 +252,8 @@ function populateModels(items){
   if(!items.length){selectModel();return;}
   const options=document.createDocumentFragment();
   for(const [i,item] of items.entries()){
-    const text=chat?item.model:(item.type==='image'?'图片':'视频')+' · '+item.title+' / '+item.label;
+    const text=chat?item.model:(item.type==='image'?'图片':item.type==='video'?'视频':'未标注')+' · '+
+      (item.compatible?item.model:item.title+' / '+item.label);
     options.append(new Option(text,String(i)));
   }
   if(chat)options.append(new Option('手动填写模型名称','manual'));
@@ -240,7 +264,7 @@ function populateModels(items){
 function probeError(error){
   const messages={
     model_denied:'密钥无效或没有读取模型的权限，请检查密钥和账号权限。',
-    model_missing:'服务未提供这个模型目录，请核对地址。文字模型也可以手动填写。',
+    model_missing:'未找到模型目录。请核对地址是否包含正确的版本路径，例如 /v1 或 /openapi。',
     model_format:'服务响应格式不匹配，请检查接口类型和地址。',
     model_timeout:'连接超时，请检查服务是否运行。',
     rate_limit:'请求过于频繁，请稍后重试。'
@@ -267,8 +291,9 @@ async function probe(list){
       get('aiTrial').hidden=get('aiCreate').hidden=true;
       note('暂存后使用当前设置。');
     }
-    probeStatus((list?'已读取 ':'目录可用，共 ')+result.count+' 个模型 · '+elapsed+' ms'+
-      (profile.kind==='generation-test'?'。测试线路只显示正式目录。':''),'success');
+    const detected=result.protocol==='v1'?'已识别兼容网关':result.protocol==='native'?'已识别原生接口':'对话目录可用';
+    probeStatus(detected+' · '+(list?'已读取 ':'共 ')+result.count+' 个模型 · '+elapsed+' ms'+
+      (result.protocol==='v1'&&!result.mediaCount?'。目录未标注可用的图片或视频模型。':''),'success');
   }catch(e){
     if(modal.open){
       resetProbe();
@@ -281,6 +306,10 @@ async function probe(list){
 get('aiTestConnection').onclick=()=>probe(false);
 get('aiReadModels').onclick=()=>probe(true);
 get('aiModelPicker').onchange=selectModel;
+get('aiPurpose').onchange=()=>{
+  const item=found[get('aiModelPicker').value],type=get('aiPurpose').value;
+  preferred=type&&item?{model:item.model,type,channel:'v1'}:null;
+};
 function leaveHosted(reason){
   access='';switchMode(false);
   note(reason+' 已切回个人接口。',true);
@@ -302,12 +331,18 @@ get('aiForm').onsubmit=async event=>{
     if(!profile){
       note(get('aiKind').value==='chat'&&!get('aiModel').value.trim()?'请先读取模型或手动填写模型名称。':'请核对服务地址及密钥，地址中不要包含账号或查询参数。',true);return;
     }
+    if(profile.kind==='generation'&&!get('aiPurposeLabel').hidden&&!preferred){
+      note('请选择支持图片或视频生成的模型和用途。',true);return;
+    }
+    if(profile.kind==='generation-test'&&/\/v1\/?$/i.test(new URL(profile.url).pathname)){
+      note('兼容网关不提供星辰的固定测试线路，请选择正式生成后使用测试连接。',true);return;
+    }
     const keep=get('aiRemember').checked;
     try{
       sessionStorage.removeItem(storage);
       if(keep)sessionStorage.setItem(storage,JSON.stringify(profile));
     }catch{if(keep){note('浏览器限制了标签页存储，请取消勾选后重试。',true);return;}}
-    studio.reset();personal=profile;
+    studio.reset();route=null;personal=profile;
     switchMode(false);
     note(keep?'个人配置已暂存在本标签页。':'个人配置已暂存，刷新页面后清除。');
     if(personal.kind==='generation')enterStudio();
@@ -352,7 +387,7 @@ get('aiImageTest').onclick=()=>sendTrial('image');
 get('aiVideoTest').onclick=()=>sendTrial('video');
 get('aiClear').onclick=()=>{
   try{sessionStorage.removeItem(storage);}catch{}
-  studio.reset(true);personal=null;switchMode(false);note('已清除个人配置和本页后台授权。');
+  studio.reset(true);personal=null;route=null;switchMode(false);note('已清除个人配置和本页后台授权。');
 };
 get('aiPersonal').onclick=()=>switchMode(false);
 get('aiHosted').onclick=()=>switchMode(true);

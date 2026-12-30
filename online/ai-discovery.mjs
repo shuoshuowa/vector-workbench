@@ -1,5 +1,6 @@
 import {connection,readJson} from './ai-protocol.mjs';
 import {catalog} from './ai-media.mjs';
+import {compatibleCatalog,compatibleModel} from './ai-compatible.mjs';
 
 // Keep custom endpoints as entered. A bare host or version root is shorthand
 // for its compatible chat endpoint. Probe only the matching origin.
@@ -12,8 +13,8 @@ export function personalProfile(input,probe=false){
     if(!path)url.pathname='/v1/chat/completions';
     else if(/\/v\d+(?:beta\d*)?$/i.test(path))url.pathname=path+'/chat/completions';
     else if(path.endsWith('/models'))url.pathname=path.slice(0,-'/models'.length)+'/chat/completions';
-  }else if(path.endsWith('/generation/config')){
-    url.pathname=path.slice(0,-'/generation/config'.length)||'/';
+  }else{
+    url.pathname=path.replace(/\/(?:generation\/config|models|images\/(?:generations|edits)|videos|chat\/completions)$/i,'')||'/';
   }
   p.url=url.href;
   return p;
@@ -22,7 +23,7 @@ export function personalProfile(input,probe=false){
 export function modelURL(profile){
   const url=new URL(profile.url);
   const path=url.pathname.replace(/\/+$/,'');
-  if(profile.kind!=='chat')url.pathname=path+'/generation/config';
+  if(profile.kind!=='chat')url.pathname=path+(/\/v1$/i.test(path)?'/models':'/generation/config');
   else if(path.endsWith('/chat/completions'))url.pathname=path.slice(0,-'/chat/completions'.length)+'/models';
   else url.pathname=path+'/models';
   return url.href;
@@ -52,23 +53,61 @@ function chatModels(value){
   return [...unique.values()];
 }
 
-export async function discover(profile,signal,send=fetch){
+async function readDirectory(profile,url,signal,send){
   const headers={Accept:'application/json'};
   if(profile.key)headers.Authorization='Bearer '+profile.key;
-  const response=await send(modelURL(profile),{
+  const response=await send(url,{
     method:'GET',headers,signal,cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer'
   });
   if([401,403].includes(response.status))throw Error('model_denied');
   if([404,405,501].includes(response.status))throw Error('model_missing');
   if(response.status===429)throw Error('rate_limit');
   if(!response.ok)throw Error('model_http_'+response.status);
-  const result=await readJson(response,8*1024*1024).catch(()=>{throw Error('model_format');});
-  let models;
-  if(profile.kind==='chat')models=chatModels(result);
-  else{
-    if(result?.code!==0||!(Array.isArray(result.data?.imageConfig)||Array.isArray(result.data?.videoConfig)))throw Error('model_format');
-    models=catalog(result.data);
+  return readJson(response,8*1024*1024).catch(()=>{throw Error('model_format');});
+}
+
+export async function inspectDirectory(profile,signal,send=fetch){
+  const root=profile.url.replace(/\/+$/,'');
+  const path=new URL(root).pathname.replace(/\/+$/,'');
+  const explicitV1=/\/v1$/i.test(path);
+  const native=/\/openapi$/i.test(path);
+  const sources=profile.kind==='chat'?[[modelURL(profile),'chat',profile.url]]:
+    explicitV1?[[root+'/models','v1',root]]:
+    native?[[root+'/generation/config','native',root]]:
+    path?[[root+'/generation/config','native',root],[root+'/models','v1',root],[root+'/v1/models','v1',root+'/v1']]:
+    [[root+'/v1/models','v1',root+'/v1'],[root+'/generation/config','native',root],[root+'/openapi/generation/config','native',root+'/openapi']];
+  let failure;
+  for(const [url,protocol,base] of sources){
+    try{
+      const data=await readDirectory(profile,url,signal,send);
+      let models;
+      if(protocol==='native'){
+        if(data?.code!==0||!(Array.isArray(data.data?.imageConfig)||Array.isArray(data.data?.videoConfig)))throw Error('model_format');
+        models=catalog(data.data);
+      }else{
+        const all=chatModels(data);
+        models=protocol==='chat'?all:compatibleCatalog(Array.isArray(data)?data:data.data??data.models);
+      }
+      if(profile.key&&profile.key.length>=8&&JSON.stringify(models).includes(profile.key))throw Error('model_format');
+      return {protocol,base,models};
+    }catch(error){
+      // A missing route can also fail its CORS preflight. Only continue
+      // with read-only paths under this same user-provided base.
+      if(error instanceof TypeError&&!signal?.aborted){failure=error;continue;}
+      if(!['model_missing','model_format'].includes(error.message))throw error;
+      failure=error;
+    }
   }
-  if(profile.key&&profile.key.length>=8&&JSON.stringify(models).includes(profile.key))throw Error('model_format');
-  return models;
+  throw failure;
+}
+export async function discover(profile,signal,send=fetch){
+  return (await inspectDirectory(profile,signal,send)).models;
+}
+export function studioCatalog(list,preferred){
+  const known=list.filter(m=>m.type!=='unknown');
+  const override=list.find(m=>m.compatible&&m.model===preferred?.model);
+  if(override&&['image','video'].includes(preferred.type)&&
+    !known.some(m=>m.model===preferred.model&&m.type===preferred.type))
+    known.unshift(compatibleModel(override,preferred.type));
+  return known;
 }
