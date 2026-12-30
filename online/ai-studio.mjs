@@ -4,7 +4,7 @@ import {createRepair,composeRepair,insertRepair} from './ai-repair.mjs';
 import {qualityLabel,outputOptions} from './ai-compatible.mjs';
 import {createProgress} from './ai-progress.mjs';
 
-export function createStudio(opener,call,onSettings){
+export function createStudio(opener,call,onSettings,onModelChoice=()=>{}){
   const root=document.createElement('aside');
   root.id='aiStudio';root.hidden=true;
   root.setAttribute('aria-label','AI 创作窗口');
@@ -489,11 +489,17 @@ export function createStudio(opener,call,onSettings){
         '暂时无法确认提交结果。请先查看服务商任务记录，避免重复扣费。'),true);
     }finally{if(generation===version){creating=false;update();}}
   }
-  get('genImage').onclick=()=>chooseType('image');
-  get('genRepair').onclick=()=>chooseType('image',true);
-  get('genVideo').onclick=()=>chooseType('video');
-  get('genLine').onchange=chooseModel;
-  get('genModel').onchange=chooseParams;
+  function rememberCurrent(){
+    const item=current();
+    if(!item||!connected)return;
+    preferred={type:item.type,channel:item.channel,model:item.model};
+    onModelChoice(preferred);
+  }
+  get('genImage').onclick=()=>{chooseType('image');rememberCurrent();};
+  get('genRepair').onclick=()=>{chooseType('image',true);rememberCurrent();};
+  get('genVideo').onclick=()=>{chooseType('video');rememberCurrent();};
+  get('genLine').onchange=()=>{chooseModel();rememberCurrent();};
+  get('genModel').onchange=()=>{chooseParams();rememberCurrent();};
   get('genQuality').onchange=get('genResolution').onchange=get('genRatio').onchange=get('genSeconds').onchange=get('genPrompt').oninput=update;
   get('genRefresh').onclick=refresh;get('genSubmit').onclick=submit;
   get('genRetry').onclick=poll;

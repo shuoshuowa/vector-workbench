@@ -1,4 +1,5 @@
-import {connection,validText} from './ai-protocol.mjs';
+import {validText} from './ai-protocol.mjs';
+import {tabPreferences} from './ai-session.mjs';
 import {personalProfile} from './ai-discovery.mjs';
 import {createStudio} from './ai-studio.mjs';
 
@@ -41,7 +42,8 @@ modal.innerHTML=`
       </select></label>
       <small id="aiCapabilities" hidden></small>
       <label id="aiModelLabel">模型名称<input id="aiModel" placeholder="读取后选择，或手动填写模型名称" maxlength="200" spellcheck="false" autocomplete="off"></label>
-      <label class="ai-remember"><input type="checkbox" id="aiRemember">刷新后在本标签页保留个人配置和密钥</label>
+      <small id="aiSavedChoice" hidden></small>
+      <label class="ai-remember"><input type="checkbox" id="aiRemember" autocomplete="off">自动保存到本标签页，刷新后保留配置和密钥</label>
     </section>
     <section id="aiSharedFields" hidden>
       <p>输入站点提供的访问码。验证通过后由后台代为调用服务，页面不会收到服务商密钥。</p>
@@ -71,17 +73,51 @@ modal.innerHTML=`
 document.body.append(modal);
 const studio=createStudio(opener,generationRequest,shared=>{
   studio.reset();switchMode(shared??!!access);modal.showModal();
-});
+},rememberChoice);
 
-const storage='vq-ai-personal-v1';
-let personal=null,access='',hosted=false,hostedKind='',busy=false,controller=null;
+const preferences=tabPreferences();
+let personal=preferences.current.active,access='',hosted=false,hostedKind='',busy=false,controller=null;
 let found=[],preferred=null,route=null;
-try{
-  const stored=JSON.parse(sessionStorage.getItem(storage));
-  personal=connection(stored);
-  if(personal?.kind==='generation'&&stored.preferred)personal.preferred=stored.preferred;
-}catch{}
-const saved=()=>{try{return !!sessionStorage.getItem(storage);}catch{return false;}};
+let displayURL=preferences.current.form?.url||'';
+function formValues(){
+  return {kind:get('aiKind').value,url:get('aiURL').value,key:get('aiKey').value,
+    model:get('aiModel').value,preferred};
+}
+function savedChoice(){
+  const value=get('aiSavedChoice');
+  value.hidden=hosted||!preferred||found.length>0||get('aiKind').value!=='generation';
+  value.textContent=value.hidden?'':'已选'+(preferred.type==='video'?'视频':'图片')+'模型 · '+preferred.model;
+}
+function rememberChoice(choice){
+  if(hosted||access||personal?.kind!=='generation')return;
+  personal.preferred=choice;
+  if(preferences.enabled&&!preferences.draft){
+    try{preferences.remember({...personal,url:displayURL||personal.url},true);}
+    catch{get('genStatus').textContent='当前模型已切换，但浏览器未能保存本次选择。';}
+  }
+}
+function syncPersonal(applied=false){
+  const keep=get('aiRemember').checked;
+  try{
+    if(keep)preferences.remember(formValues(),applied);
+    else if(preferences.enabled)preferences.clear();
+  }catch{
+    get('aiRemember').checked=preferences.enabled;
+    note(keep?'浏览器未能保存本次配置，请检查标签页存储空间和权限。':'未能清除本标签页的配置，请检查浏览器存储权限。',true);
+    return false;
+  }
+  get('aiSave').textContent=keep?'使用此配置':'暂存并使用';
+  return true;
+}
+function rememberEdit(){
+  if(hosted||!modal.open||!get('aiRemember').checked)return;
+  const current=formProfile();
+  const applied=!!personal&&!!current&&['kind','url','key','model'].every(k=>current[k]===personal[k])
+    &&JSON.stringify(current.preferred)===JSON.stringify(personal.preferred);
+  if(syncPersonal(applied)){
+    note(applied?'已自动保存，刷新本标签页后恢复。':'已自动保存到本标签页，点击「使用此配置」启用。');
+  }
+}
 function note(text,error=false){
   get('aiMessage').textContent=text;
   get('aiMessage').classList.toggle('invalid',error);
@@ -96,7 +132,7 @@ function render(){
   get('aiSharedFields').hidden=!hosted;
   get('aiPersonal').setAttribute('aria-pressed',!hosted);
   get('aiHosted').setAttribute('aria-pressed',hosted);
-  get('aiSave').textContent=hosted?(access?'退出后台':'验证并使用'):'暂存并使用';
+  get('aiSave').textContent=hosted?(access?'退出后台':'验证并使用'):get('aiRemember').checked?'使用此配置':'暂存并使用';
   get('aiCode').disabled=!!access;
   get('aiCodeLabel').hidden=!!access;
   get('aiTrial').hidden=!active||creation;
@@ -124,16 +160,23 @@ function switchMode(shared){
   if(busy)return;
   if(!shared){access='';hostedKind='';}
   hosted=shared;
-  resetProbe();preferred=personal?.preferred||null;
-  get('aiKind').value=personal?.kind||'chat';kindChanged();
-  get('aiURL').value=personal?.url||'';
-  get('aiModel').value=personal?.model||'';
-  get('aiKey').value=personal?.key||'';
-  get('aiRemember').checked=saved();
+  const stored=preferences.current.form;
+  const values=stored||personal;
+  resetProbe();preferred=values?.preferred||null;
+  get('aiKind').value=values?.kind||'chat';kindChanged();
+  get('aiURL').value=stored?.url||displayURL||personal?.url||'';
+  get('aiModel').value=values?.model||'';
+  get('aiKey').value=values?.key||'';
+  get('aiRemember').checked=preferences.enabled;
   get('aiCode').value='';
   get('aiTrial').open=false;
   get('aiText').value=get('aiAnswer').textContent='';
-  render();
+  render();savedChoice();
+  if(!shared&&preferences.enabled){
+    if(preferences.draft)get('aiTrial').hidden=get('aiCreate').hidden=true;
+    note(preferences.draft?'已恢复本标签页的填写内容，点击「使用此配置」启用。':'已在本标签页保存，刷新后恢复。');
+    return;
+  }
   note(access?'后台接口已解锁。':shared?'验证前仍使用个人接口。':personal?'当前使用个人接口。':'默认使用个人接口，配置仅在本页暂存。');
 }
 function setBusy(value){
@@ -203,6 +246,7 @@ function probeStatus(message,state){
 }
 function resetProbe(){
   found=[];preferred=null;
+  get('aiSavedChoice').hidden=true;
   get('aiPurposeLabel').hidden=true;
   get('aiPurpose').value='';
   get('aiModelPicker').replaceChildren();
@@ -221,6 +265,7 @@ function selectModel(){
   const item=found[get('aiModelPicker').value];
   const chat=get('aiKind').value==='chat';
   const info=get('aiCapabilities');
+  get('aiSavedChoice').hidden=true;
   get('aiPurposeLabel').hidden=!item?.compatible||item.basis==='declared';
   get('aiModelLabel').hidden=!chat||!!item;
   info.hidden=!item;
@@ -290,6 +335,7 @@ async function probe(list){
       populateModels(result.models);
       get('aiTrial').hidden=get('aiCreate').hidden=true;
       note('暂存后使用当前设置。');
+      rememberEdit();
     }
     const detected=result.protocol==='v1'?'已识别兼容网关':result.protocol==='native'?'已识别原生接口':'对话目录可用';
     probeStatus(detected+' · '+(list?'已读取 ':'共 ')+result.count+' 个模型 · '+elapsed+' ms'+
@@ -305,10 +351,11 @@ async function probe(list){
 }
 get('aiTestConnection').onclick=()=>probe(false);
 get('aiReadModels').onclick=()=>probe(true);
-get('aiModelPicker').onchange=selectModel;
+get('aiModelPicker').onchange=()=>{selectModel();rememberEdit();};
 get('aiPurpose').onchange=()=>{
   const item=found[get('aiModelPicker').value],type=get('aiPurpose').value;
   preferred=type&&item?{model:item.model,type,channel:'v1'}:null;
+  rememberEdit();
 };
 function leaveHosted(reason){
   access='';switchMode(false);
@@ -338,13 +385,11 @@ get('aiForm').onsubmit=async event=>{
       note('兼容网关不提供星辰的固定测试线路，请选择正式生成后使用测试连接。',true);return;
     }
     const keep=get('aiRemember').checked;
-    try{
-      sessionStorage.removeItem(storage);
-      if(keep)sessionStorage.setItem(storage,JSON.stringify(profile));
-    }catch{if(keep){note('浏览器限制了标签页存储，请取消勾选后重试。',true);return;}}
+    if(!syncPersonal(true))return;
+    displayURL=get('aiURL').value;
     studio.reset();route=null;personal=profile;
     switchMode(false);
-    note(keep?'个人配置已暂存在本标签页。':'个人配置已暂存，刷新页面后清除。');
+    note(keep?'已启用并保存，刷新本标签页后恢复。':'个人配置已暂存，刷新页面后清除。');
     if(personal.kind==='generation')enterStudio();
     return;
   }
@@ -386,17 +431,27 @@ get('aiSend').onclick=()=>sendTrial();
 get('aiImageTest').onclick=()=>sendTrial('image');
 get('aiVideoTest').onclick=()=>sendTrial('video');
 get('aiClear').onclick=()=>{
-  try{sessionStorage.removeItem(storage);}catch{}
+  try{preferences.clear();}catch{note('浏览器未能清除配置，请检查存储权限。',true);return;}
+  displayURL='';
   studio.reset(true);personal=null;route=null;switchMode(false);note('已清除个人配置和本页后台授权。');
 };
 get('aiPersonal').onclick=()=>switchMode(false);
 get('aiHosted').onclick=()=>switchMode(true);
 get('aiForm').oninput=e=>{
+  if(hosted)return;
+  if(e.target.id==='aiRemember'){
+    if(e.target.checked)rememberEdit();
+    else if(syncPersonal())note('已关闭自动保存，刷新后不再保留个人配置和密钥。');
+    return;
+  }
   if(['aiURL','aiKind','aiKey'].includes(e.target.id))resetProbe();
-  if(!hosted){get('aiTrial').hidden=get('aiCreate').hidden=true;note('暂存后使用这次修改。');}
+  get('aiTrial').hidden=get('aiCreate').hidden=true;
+  if(get('aiRemember').checked)rememberEdit();
+  else note('点击「暂存并使用」启用，刷新后清除。');
 };
 get('aiClose').onclick=()=>modal.close();
 modal.onclose=()=>{
+  if(modal.open)return;
   controller?.abort();
   resetProbe();
   for(const id of ['aiCode','aiKey','aiText','aiURL','aiModel'])get(id).value='';
@@ -405,6 +460,7 @@ modal.onclose=()=>{
 opener.onclick=()=>{
   if(busy)return;
   if(!studio.root.hidden){studio.hide();return;}
+  if(!access&&preferences.draft){switchMode(false);modal.showModal();return;}
   if((access?hostedKind:personal?.kind)==='generation'||(!personal&&!access))enterStudio();
   else{switchMode(!!access);modal.showModal();}
 };
