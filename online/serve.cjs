@@ -17,7 +17,7 @@ http.createServer((req,res)=>{
   if (!['GET','HEAD'].includes(req.method)) {res.writeHead(405,{Allow:'GET, HEAD'});res.end();return;}
   let requested;
   try {requested=decodeURIComponent(new URL(req.url,'http://localhost').pathname);} catch {res.writeHead(400);res.end();return;}
-  const file=path.resolve(root,'.'+(requested==='/'||requested==='/auth/complete/'?requested+'index.html':requested));
+  const file=path.resolve(root,'.'+(requested==='/'?'/index.html':requested));
   if (!file.startsWith(root+path.sep)||requested.includes('\0')||path.basename(file)==='_headers') {res.writeHead(404);res.end();return;}
   fs.stat(file,(err,stat)=>{
     if(err||!stat.isFile()){res.writeHead(404);res.end();return;}

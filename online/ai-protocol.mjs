@@ -1,5 +1,5 @@
 // No API URL, model or credential is bundled with the client.
-export function connection(input,hosted=false){
+export function connection(input,hosted=false,discovery=false){
   if(!input||typeof input.url!=='string')return null;
   const kind=input.kind??'chat';
   if(!['chat','generation-test','generation'].includes(kind))return null;
@@ -9,7 +9,7 @@ export function connection(input,hosted=false){
   if(url.protocol!=='https:'&&!(loopback&&!hosted&&url.protocol==='http:'))return null;
   if((hosted&&loopback)||url.username||url.password||url.search||url.hash)return null;
   const model=typeof input.model==='string'?input.model.trim():'',key=typeof input.key==='string'?input.key.trim():'';
-  if((kind==='chat'&&!model)||model.length>200||key.length>4096||/[^\x21-\x7E]/.test(key)||(hosted&&!key))return null;
+  if((kind==='chat'&&!model&&(hosted||!discovery))||model.length>200||key.length>4096||/[^\x21-\x7E]/.test(key)||(hosted&&!key))return null;
   return {url:url.href,model,key,kind};
 }
 

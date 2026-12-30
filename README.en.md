@@ -1,6 +1,6 @@
 # Vector Workbench AI · 矢量快改
 
-Paint over an object on the current board or selected layer, then review the repair before applying it as a separate masked layer. Local compositing confines the edit to the painted area. Optional OpenRouter OAuth loads image models available to your account. It uses your OpenRouter balance.
+Paint over an object on the current board or selected layer, then review the repair before applying it as a separate masked layer. Local compositing confines the edit to the painted area.
 
 Edit a product manual directly on the artboard. Open a PDF, change a heading, move a clipped photo or resize a group, then export your pages as an editable PDF. The browser edition processes documents on the visitor’s device.
 

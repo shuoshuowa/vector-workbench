@@ -1,6 +1,6 @@
 import {connection,validText} from './ai-protocol.mjs';
+import {personalProfile} from './ai-discovery.mjs';
 import {createStudio} from './ai-studio.mjs';
-import {authorize} from './ai-auth.mjs';
 
 const get=id=>document.getElementById(id);
 const opener=document.createElement('button');
@@ -22,22 +22,22 @@ modal.innerHTML=`
   <div class="ai-choices" role="group" aria-label="选择连接方式">
     <button type="button" id="aiPersonal">个人接口</button>
     <button type="button" id="aiHosted">后台接口</button>
-    <button type="button" id="aiOAuth">授权登录</button>
   </div>
   <form id="aiForm" autocomplete="off" novalidate>
-    <section id="aiOAuthFields" hidden>
-      <h3>OpenRouter</h3>
-      <p>登录并授权后读取账户可用的图片模型，包括可用的 GPT Image 等模型。生成费用由 OpenRouter 结算，不能使用 ChatGPT 订阅抵扣。</p>
-      <p>授权会在 OpenRouter 创建一把个人密钥。建议有效期 1 小时，可在授权页调整。快改只在当前页面内存中使用它，刷新后需重新授权。</p>
-      <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">管理或撤销 OpenRouter 密钥 ↗</a>
-    </section>
     <section id="aiLocalFields">
-      <p>浏览器直接连接你填写的服务。没有接口也可以正常编辑文件。</p>
+      <p>浏览器直连你填写的服务。测试和读取模型只查询目录，不发送提示词或图片。</p>
       <label>接口类型<select id="aiKind"><option value="chat">文字对话</option><option value="generation">图片 / 视频 · 正式生成</option><option value="generation-test">图片 / 视频 · 测试线路</option></select></label>
-      <label>接口地址<input id="aiURL" type="url" placeholder="填写完整的对话接口地址" spellcheck="false" autocomplete="off"></label>
-      <small>支持 HTTPS 或本机回环地址，服务需允许浏览器跨域访问。</small>
-      <label id="aiModelLabel">模型名称<input id="aiModel" placeholder="填写服务商提供的模型名称" maxlength="200" spellcheck="false" autocomplete="off"></label>
+      <label>接口地址<input id="aiURL" type="url" placeholder="基础地址或完整的对话接口地址" spellcheck="false" autocomplete="off"></label>
+      <small>支持 HTTPS 或本机地址，服务需允许浏览器跨域访问。</small>
       <label>个人密钥<input id="aiKey" type="password" placeholder="本机服务无需密钥时可留空" maxlength="4096" autocomplete="new-password"></label>
+      <div class="ai-probes">
+        <button type="button" id="aiTestConnection" class="outline">测试连接</button>
+        <button type="button" id="aiReadModels" class="outline">读取模型</button>
+      </div>
+      <div id="aiProbeResult" role="status" aria-live="polite" hidden></div>
+      <label id="aiListLabel" hidden>可用模型<select id="aiModelPicker"></select></label>
+      <small id="aiCapabilities" hidden></small>
+      <label id="aiModelLabel">模型名称<input id="aiModel" placeholder="读取后选择，或手动填写模型名称" maxlength="200" spellcheck="false" autocomplete="off"></label>
       <label class="ai-remember"><input type="checkbox" id="aiRemember">刷新后在本标签页保留个人配置和密钥</label>
     </section>
     <section id="aiSharedFields" hidden>
@@ -67,31 +67,33 @@ modal.innerHTML=`
   </details>`;
 document.body.append(modal);
 const studio=createStudio(opener,generationRequest,shared=>{
-  studio.reset();switchMode(shared??(oauthKey?'oauth':!!access));modal.showModal();
+  studio.reset();switchMode(shared??!!access);modal.showModal();
 });
 
 const storage='vq-ai-personal-v1';
 let personal=null,access='',hosted=false,hostedKind='',busy=false,controller=null;
-let oauth=false,oauthKey='';
-try{personal=connection(JSON.parse(sessionStorage.getItem(storage)));}catch{}
+let found=[],preferred=null;
+try{
+  const stored=JSON.parse(sessionStorage.getItem(storage));
+  personal=connection(stored);
+  if(personal?.kind==='generation'&&stored.preferred)personal.preferred=stored.preferred;
+}catch{}
 const saved=()=>{try{return !!sessionStorage.getItem(storage);}catch{return false;}};
 function note(text,error=false){
   get('aiMessage').textContent=text;
   get('aiMessage').classList.toggle('invalid',error);
 }
 function render(){
-  const active=oauth?!!oauthKey:hosted?!!access:!!personal;
+  const active=hosted?!!access:!!personal;
   const media=(hosted?hostedKind:personal?.kind)==='generation-test';
-  const creation=oauth||(hosted?hostedKind:personal?.kind)==='generation';
+  const creation=(hosted?hostedKind:personal?.kind)==='generation';
   get('aiTitle').textContent='AI 接口设置';
   get('aiCreate').hidden=!active||!creation;
-  get('aiLocalFields').hidden=hosted||oauth;
-  get('aiOAuthFields').hidden=!oauth;
+  get('aiLocalFields').hidden=hosted;
   get('aiSharedFields').hidden=!hosted;
-  get('aiPersonal').setAttribute('aria-pressed',!hosted&&!oauth);
-  get('aiOAuth').setAttribute('aria-pressed',oauth);
+  get('aiPersonal').setAttribute('aria-pressed',!hosted);
   get('aiHosted').setAttribute('aria-pressed',hosted);
-  get('aiSave').textContent=oauth?(oauthKey?'断开本页授权':'登录 OpenRouter'):hosted?(access?'退出后台':'验证并使用'):'暂存并使用';
+  get('aiSave').textContent=hosted?(access?'退出后台':'验证并使用'):'暂存并使用';
   get('aiCode').disabled=!!access;
   get('aiCodeLabel').hidden=!!access;
   get('aiTrial').hidden=!active||creation;
@@ -99,28 +101,26 @@ function render(){
   get('aiTextTrial').hidden=media;
   get('aiTrial').open=active&&media;
   get('aiTarget').textContent=hosted?'后台接口':personal?new URL(personal.url).host:'';
-  opener.dataset.active=oauthKey||access?'hosted':personal?'personal':'none';
-  opener.title=oauthKey?'AI 创作 · OpenRouter':access?'AI 创作 · 后台已解锁':personal?'AI 创作 · 个人接口':'打开 AI 创作窗口';
+  opener.dataset.active=access?'hosted':personal?'personal':'none';
+  opener.title=access?'AI 创作 · 后台已解锁':personal?'AI 创作 · 个人接口':'打开 AI 创作窗口';
 }
 function kindChanged(){
   const media=get('aiKind').value!=='chat';
-  get('aiModelLabel').hidden=media;
-  get('aiURL').placeholder=media?'填写原生 API 基础地址，包含 /openapi':'填写完整的对话接口地址';
+  get('aiModelLabel').hidden=media||!!found[get('aiModelPicker').value];
+  get('aiURL').placeholder=media?'填写原生 API 基础地址，包含 /openapi':'填写基础地址或完整的对话接口地址';
 }
 function enterStudio(){
   if(modal.open)modal.close();
   hosted=!!access;
-  studio.show(!!access,!!oauthKey||(access?hostedKind:personal?.kind)==='generation',!!oauthKey);
+  studio.show(!!access,(access?hostedKind:personal?.kind)==='generation',hosted?null:personal?.preferred);
 }
 get('aiCreate').onclick=enterStudio;
 get('aiKind').onchange=kindChanged;
 function switchMode(shared){
   if(busy)return;
-  oauth=shared==='oauth';
-  if(!oauth)oauthKey='';
-  shared=shared===true;
   if(!shared){access='';hostedKind='';}
   hosted=shared;
+  resetProbe();preferred=personal?.preferred||null;
   get('aiKind').value=personal?.kind||'chat';kindChanged();
   get('aiURL').value=personal?.url||'';
   get('aiModel').value=personal?.model||'';
@@ -131,11 +131,10 @@ function switchMode(shared){
   get('aiText').value=get('aiAnswer').textContent='';
   render();
   note(access?'后台接口已解锁。':shared?'验证前仍使用个人接口。':personal?'当前使用个人接口。':'默认使用个人接口，配置仅在本页暂存。');
-  if(oauth)note(oauthKey?'已授权。断开仅清除本页凭据，撤销请到 OpenRouter。':'登录后将自动读取图片模型。');
 }
 function setBusy(value){
   busy=value;
-  for(const id of ['aiSave','aiClear','aiPersonal','aiHosted','aiOAuth','aiSend','aiImageTest','aiVideoTest'])get(id).disabled=value;
+  for(const id of ['aiSave','aiClear','aiPersonal','aiHosted','aiSend','aiImageTest','aiVideoTest','aiTestConnection','aiReadModels'])get(id).disabled=value;
   get('aiForm').inert=value;
 }
 async function service(path,code,body,signal){
@@ -166,21 +165,10 @@ function direct(data,signal){
   });
 }
 async function generationRequest(action,body){
-  const signal=AbortSignal.timeout(action==='router-image'?310000:50000);
+  const signal=AbortSignal.timeout(50000);
   if(action==='preview'){
     try{return await direct({action,url:body.url},signal);}
     catch(e){if(!hosted||!body.proof)throw e;}
-  }
-  if(oauthKey){
-    if(!['router-image','models'].includes(action))throw Error('invalid_input');
-    try{return await direct({action,body,router:true,key:oauthKey},signal);}
-    catch(e){
-      if(e.message==='router_expired'){
-        oauthKey='';studio.reset();switchMode('oauth');note('授权失效，请重新登录。',true);
-        if(!modal.open)modal.showModal();
-      }
-      throw e;
-    }
   }
   if(!hosted)return direct({profile:personal,action,body},signal);
   try{return await service(action,access,body,signal);}
@@ -192,6 +180,107 @@ async function generationRequest(action,body){
     throw e;
   }
 }
+function probeStatus(message,state){
+  const el=get('aiProbeResult');
+  el.dataset.state=state;el.textContent=message;el.hidden=!message;
+  const button=get('aiTestConnection');
+  button.textContent=state==='success'?'✓ 连接成功':'测试连接';
+  button.classList.toggle('connected',state==='success');
+}
+function resetProbe(){
+  found=[];preferred=null;
+  get('aiModelPicker').replaceChildren();
+  get('aiListLabel').hidden=get('aiCapabilities').hidden=true;
+  get('aiCapabilities').textContent='';
+  probeStatus('','');kindChanged();
+}
+function formProfile(probe=false){
+  const p=personalProfile({kind:get('aiKind').value,url:get('aiURL').value,
+    key:get('aiKey').value,model:probe?'':get('aiModel').value},probe);
+  if(!p||new URL(p.url).origin===location.origin)return null;
+  if(p.kind==='generation'&&preferred)p.preferred=preferred;
+  return p;
+}
+function selectModel(){
+  const item=found[get('aiModelPicker').value];
+  const chat=get('aiKind').value==='chat';
+  const info=get('aiCapabilities');
+  get('aiModelLabel').hidden=!chat||!!item;
+  info.hidden=!item;
+  if(!item){if(chat)get('aiModel').focus();return;}
+  if(chat){
+    get('aiModel').value=item.model;
+    info.textContent=item.details||'服务仅返回了模型名称。';
+  }else{
+    preferred={type:item.type,channel:item.channel,model:item.model};
+    const rates=item.qualities.map(q=>q.name+' · '+q.credits+' 积分'+(q.perSecond?'/秒':'')).join('，');
+    const extra=item.type==='image'?(item.limit?'最多 '+item.limit+' 张参考图':'仅文生图'):
+      '时长 '+(item.times.length>8?item.times[0]+'–'+item.times.at(-1):item.times.join(' / '))+' 秒';
+    info.textContent=[extra,'画幅 '+item.ratios.join('、'),rates].join(' ｜ ');
+  }
+}
+function populateModels(items){
+  const picker=get('aiModelPicker'),chat=get('aiKind').value==='chat';
+  const previous=get('aiModel').value.trim();
+  const selected=items.findIndex(m=>chat?m.model===previous:
+    m.type===preferred?.type&&m.channel===preferred?.channel&&m.model===preferred?.model);
+  found=items;picker.replaceChildren();
+  get('aiListLabel').hidden=!items.length;
+  if(!items.length){selectModel();return;}
+  const options=document.createDocumentFragment();
+  for(const [i,item] of items.entries()){
+    const text=chat?item.model:(item.type==='image'?'图片':'视频')+' · '+item.title+' / '+item.label;
+    options.append(new Option(text,String(i)));
+  }
+  if(chat)options.append(new Option('手动填写模型名称','manual'));
+  picker.append(options);
+  picker.value=selected>=0?String(selected):chat&&previous?'manual':'0';
+  selectModel();
+}
+function probeError(error){
+  const messages={
+    model_denied:'密钥无效或没有读取模型的权限，请检查密钥和账号权限。',
+    model_missing:'服务未提供这个模型目录，请核对地址。文字模型也可以手动填写。',
+    model_format:'服务响应格式不匹配，请检查接口类型和地址。',
+    model_timeout:'连接超时，请检查服务是否运行。',
+    rate_limit:'请求过于频繁，请稍后重试。'
+  };
+  if(/^model_http_\d{3}$/.test(error.message))return '服务返回 HTTP '+error.message.slice(-3)+'，请检查服务状态。';
+  return messages[error.message]||'未能连接。请检查地址、网络和服务的跨域设置。';
+}
+async function probe(list){
+  if(busy||hosted)return;
+  const profile=formProfile(true);
+  if(!profile){
+    probeStatus('请填写 HTTPS 或本机接口地址，地址中不要包含账号、密钥或查询参数。','error');
+    get('aiURL').focus();return;
+  }
+  const start=performance.now(),request=controller=new AbortController();
+  const timer=setTimeout(()=>request.abort(),16000);
+  setBusy(true);probeStatus(list?'正在读取模型…':'正在测试连接…','loading');
+  try{
+    const result=await direct({action:'inspect',profile,list},request.signal);
+    if(!modal.open||request.signal.aborted)return;
+    const elapsed=Math.round(performance.now()-start);
+    if(list){
+      populateModels(result.models);
+      get('aiTrial').hidden=get('aiCreate').hidden=true;
+      note('暂存后使用当前设置。');
+    }
+    probeStatus((list?'已读取 ':'目录可用，共 ')+result.count+' 个模型 · '+elapsed+' ms'+
+      (profile.kind==='generation-test'?'。测试线路只显示正式目录。':''),'success');
+  }catch(e){
+    if(modal.open){
+      resetProbe();
+      probeStatus(request.signal.aborted?'连接超时，请重试。':probeError(e),'error');
+    }
+  }finally{
+    clearTimeout(timer);controller=null;setBusy(false);
+  }
+}
+get('aiTestConnection').onclick=()=>probe(false);
+get('aiReadModels').onclick=()=>probe(true);
+get('aiModelPicker').onchange=selectModel;
 function leaveHosted(reason){
   access='';switchMode(false);
   note(reason+' 已切回个人接口。',true);
@@ -208,27 +297,10 @@ function failure(error){
 get('aiForm').onsubmit=async event=>{
   event.preventDefault();
   if(busy)return;
-  if(oauth){
-    if(oauthKey){
-      oauthKey='';studio.reset(true);switchMode('oauth');note('已断开本页授权。需要彻底撤销时，请在 OpenRouter 删除相应密钥。');
-      return;
-    }
-    const request=controller=new AbortController();
-    setBusy(true);note('请在新窗口中完成授权，关闭本对话框可取消。');
-    try{
-      const result=await authorize(request.signal,direct);
-      if(!request.signal.aborted&&modal.open){
-        oauthKey=result.key;studio.reset();render();enterStudio();
-      }
-    }catch(e){
-      if(modal.open)note(e.message==='popup'?'浏览器阻止了授权窗口，请允许本站弹窗。':'未完成授权。请检查网络或重新登录。',true);
-    }finally{controller=null;setBusy(false);}
-    return;
-  }
   if(!hosted){
-    const profile=connection({kind:get('aiKind').value,url:get('aiURL').value,model:get('aiModel').value,key:get('aiKey').value});
-    if(!profile||new URL(profile.url).origin===location.origin){
-      note('请填写完整的其他服务地址和模型名。地址中不能包含账号、密码或查询参数。',true);return;
+    const profile=formProfile();
+    if(!profile){
+      note(get('aiKind').value==='chat'&&!get('aiModel').value.trim()?'请先读取模型或手动填写模型名称。':'请核对服务地址及密钥，地址中不要包含账号或查询参数。',true);return;
     }
     const keep=get('aiRemember').checked;
     try{
@@ -284,20 +356,21 @@ get('aiClear').onclick=()=>{
 };
 get('aiPersonal').onclick=()=>switchMode(false);
 get('aiHosted').onclick=()=>switchMode(true);
-get('aiOAuth').onclick=()=>switchMode('oauth');
-get('aiForm').oninput=()=>{
+get('aiForm').oninput=e=>{
+  if(['aiURL','aiKind','aiKey'].includes(e.target.id))resetProbe();
   if(!hosted){get('aiTrial').hidden=get('aiCreate').hidden=true;note('暂存后使用这次修改。');}
 };
 get('aiClose').onclick=()=>modal.close();
 modal.onclose=()=>{
   controller?.abort();
+  resetProbe();
   for(const id of ['aiCode','aiKey','aiText','aiURL','aiModel'])get(id).value='';
   get('aiAnswer').textContent='';
 };
 opener.onclick=()=>{
   if(busy)return;
   if(!studio.root.hidden){studio.hide();return;}
-  if(oauthKey||(access?hostedKind:personal?.kind)==='generation'||(!personal&&!access))enterStudio();
+  if((access?hostedKind:personal?.kind)==='generation'||(!personal&&!access))enterStudio();
   else{switchMode(!!access);modal.showModal();}
 };
 render();

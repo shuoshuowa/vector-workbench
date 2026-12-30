@@ -2,7 +2,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {coverage,contextRect}=require('../ai-repair.mjs');
-const {routerCatalog}=require('../ai-router.mjs');
 
 test('an inward feather never reveals generated pixels outside the stroke',()=>{
   for(let i=0;i<256;i++){
@@ -26,16 +25,4 @@ test('all painted pixels remain inside the source crop, including corners',()=>{
       }
     }
   }
-});
-test('only models enabled for this authorization are listed with their supported capabilities',()=>{
-  const mock={id:'example/allowed',name:'Example: Paint',supported_parameters:{
-    input_references:{min:1,max:20},quality:{values:['low','high']},aspect_ratio:{values:['auto','1:1','4:3']}}};
-  const allowed={data:[{id:mock.id}]};
-  const options=routerCatalog(allowed,{data:[mock,{...mock,id:'example/other'}]});
-  assert.equal(options.length,1);
-  assert.deepEqual(options[0].ratios,['1:1','4:3']);
-  assert.equal(options[0].limit,16);
-  assert.equal(options[0].minImages,1);
-  assert.deepEqual(options[0].qualities.map(q=>q.name),['low','high']);
-  assert.throws(()=>routerCatalog({data:[]},{data:[mock]}),/router_empty/);
 });

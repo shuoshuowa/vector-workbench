@@ -44,11 +44,8 @@
 #aiStudio #genNote,#aiStudio #genStatus {font-size:12px;}
 #genStatus:empty {display:none;}
 #aiStudio #genStatus.invalid {color:#a63523;}
-#aiStudio:not(.router-active) .ai-choices,#aiPanel>.ai-choices {grid-template-columns:repeat(3,minmax(0,1fr));}
+#aiStudio .ai-choices {grid-template-columns:repeat(3,minmax(0,1fr));}
 #aiStudio .ai-choices button {font-size:13px;padding:6px 2px;}
-#aiOAuthFields h3 {font-size:16px;margin-top:20px;}
-#aiOAuthFields a {color:var(--accent);font-size:13px;}
-#genAuth {width:100%;margin-top:8px;font-size:13px;border:1px solid var(--line);min-height:36px;}
 #repairPanel {margin-top:14px;}
 .repair-pick {display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .repair-pick button {font-size:13px;background:var(--tint);color:var(--accent);border:1px solid #d6cffb;min-height:38px;padding:5px;}
@@ -140,6 +137,23 @@
 .ai-remember input {width:15px;height:15px;margin:0;flex:none;}
 #aiPanel #aiMessage {margin:12px 0;font-size:12px;color:var(--accent);}
 #aiPanel #aiMessage.invalid {color:#a63523;}
+.ai-probes {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;}
+#aiPanel .ai-probes button {padding:7px 8px;min-height:34px;font-size:13px;font-weight:550;border:1px solid #d6d9e6;}
+#aiPanel .ai-probes button.connected {color:#086443;background:#ecf9f1;border-color:#a8dcc4;}
+#aiPanel #aiReadModels {color:var(--accent);background:var(--tint);border-color:#d6cffb;}
+#aiProbeResult {font-size:12px;line-height:1.55;margin-top:8px;color:var(--muted);}
+#aiProbeResult[data-state=success] {color:#086443;}
+#aiProbeResult[data-state=error] {color:#a63523;}
+#aiPanel #aiCapabilities {overflow-wrap:anywhere;max-height:82px;overflow:auto;}
+#aiPanel #aiModelPicker {text-overflow:ellipsis;}
+#aiPanel [hidden] {display:none!important;}
+@media(max-height:760px){
+  #aiPanel {padding:14px 18px;}
+  #aiPanel header {margin-bottom:10px;}
+  #aiPanel label,#aiPanel .ai-probes {margin-top:9px;}
+  #aiPanel p,#aiPanel #aiMessage {margin:8px 0;}
+  #aiPanel input:not([type=checkbox]),#aiPanel select {padding:7px 9px;}
+}
 .ai-actions button {min-height:35px;font-size:13px;white-space:nowrap;padding:6px 13px;}
 #aiClear {color:var(--muted);padding:6px 4px;}
 #aiClear:hover {color:#a63523;}
