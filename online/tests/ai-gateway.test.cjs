@@ -7,6 +7,52 @@ const {connection}=require('../ai-protocol.mjs');
 // Match the Workers timingSafeEqual extension in the local Node test process.
 if(!crypto.subtle.timingSafeEqual)Object.defineProperty(crypto.subtle,'timingSafeEqual',{value:timingSafeEqual});
 const site='https://editor.invalid';
+async function guestGrant(code,issuedAt,mode='generation'){
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code));
+  return {digest:Buffer.from(hash).toString('hex'),issuedAt,expiresAt:issuedAt+48*3600000,mode};
+}
+test('guest codes expire exactly at 48 hours across all routes, independently of the owner',async t=>{
+  const {env,request,provider,calls,send}=setup(),code=randomUUID(),start=Date.now();
+  t.mock.timers.enable({apis:['Date'],now:start});
+  env.AI_UPSTREAM=JSON.stringify({...provider,kind:'generation'});
+  const grant=await guestGrant(code,start);
+  env.AI_GUEST_ACCESS=JSON.stringify(grant);
+  const login=()=>handle(request('access',{},code),env,send);
+  assert.deepEqual(await (await login()).json(),{ready:true,kind:'generation',expiresAt:grant.expiresAt});
+  assert.equal((await handle(request('access',{},randomUUID()),env,send)).status,401);
+  t.mock.timers.tick(48*3600000-1);
+  assert.equal((await login()).status,200);
+  t.mock.timers.tick(1);
+  for(const route of ['access','chat','models','create','test','preview','status','reference']){
+    const req=request(route,{},code);
+    if(route==='reference')req.headers.set('content-type','image/png');
+    const res=await handle(req,env,send);
+    assert.equal(res.status,401);
+    assert.deepEqual(await res.json(),{error:'guest_expired'});
+  }
+  assert.equal((await handle(request('access'),env,send)).status,200);
+  assert.equal(calls.length,0);
+});
+test('absent, invalid and overlong guest windows are denied; demo access cannot submit real tasks',async()=>{
+  const {env,request,provider,calls,send}=setup(),code=randomUUID();
+  env.AI_UPSTREAM=JSON.stringify({...provider,kind:'generation'});
+  const grant=await guestGrant(code,Date.now(),'test');
+  const login=()=>handle(request('access',{},code),env,send);
+  for(const value of ['{}',undefined,'invalid',JSON.stringify({...grant,expiresAt:grant.expiresAt+1}),
+    JSON.stringify({...grant,mode:'other'})]){
+    env.AI_GUEST_ACCESS=value;
+    assert.equal((await login()).status,401);
+  }
+  env.AI_GUEST_ACCESS=JSON.stringify(grant);
+  assert.equal((await (await login()).json()).kind,'generation-test');
+  for(const path of ['create','models','chat','status','preview']){
+    assert.equal((await handle(request(path,{},code),env,send)).status,403);
+  }
+  delete env.AI_GUEST_ACCESS;
+  assert.equal((await login()).status,401);
+  assert.equal((await handle(request('access'),env,send)).status,200);
+  assert.equal(calls.length,0);
+});
 function setup(){
   const access=randomUUID(),key=randomUUID();
   const provider={url:'https://service.invalid/chat',model:'sample',key};
@@ -153,6 +199,13 @@ test('generation rechecks the price, requires explicit confirmation and signs ta
   assert.equal((await post('status',{taskId:ticket.taskId})).status,400);
   assert.equal(calls.length,n);
   assert.equal((await (await post('status',ticket)).json()).status,3);
+  const guest=randomUUID();
+  env.AI_GUEST_ACCESS=JSON.stringify(await guestGrant(guest,Date.now()));
+  const visit=(action,body)=>handle(request(action,body,guest),env,send);
+  assert.equal((await visit('status',ticket)).status,400);
+  const guestTicket=await (await visit('create',{...order,requestId:randomUUID()})).json();
+  assert.equal((await post('status',guestTicket)).status,400);
+  assert.equal((await visit('status',guestTicket)).status,200);
   const movement={...order,type:'video',model:'motion',channel:'02',quality:'HD',duration:5,cost:10,requestId:randomUUID()};
   assert.equal((await post('create',movement)).status,200);
   assert.equal(JSON.parse(calls.at(-1).options.body).mode,'text2video');

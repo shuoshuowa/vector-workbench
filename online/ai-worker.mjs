@@ -13,18 +13,34 @@ function reply(status,value){
   return Response.json(value,{status,headers:responseHeaders});
 }
 
-async function authorized(request,secret){
+// The optional guest credential is a separate random bearer code. Only its
+// digest and absolute validity window are bound to the Worker. No client
+// timestamp or prior successful check authorizes a subsequent operation.
+async function authorization(request,env){
+  const secret=env.AI_ACCESS_CODE;
   const auth=request.headers.get('authorization')||'';
-  if(typeof secret!=='string'||secret.length<24||auth.length>520||!auth.startsWith('Bearer '))return false;
+  if(typeof secret!=='string'||secret.length<24||auth.length>520||!auth.startsWith('Bearer '))return null;
   const bytes=value=>crypto.subtle.digest('SHA-256',encoder.encode(value));
   const [a,b]=await Promise.all([bytes(auth.slice(7)),bytes(secret)]);
-  return crypto.subtle.timingSafeEqual(a,b);
+  if(crypto.subtle.timingSafeEqual(a,b))return {owner:true};
+  if(!env.AI_GUEST_ACCESS||auth.length<31)return null;
+  let grant;
+  try{grant=JSON.parse(env.AI_GUEST_ACCESS);}catch{return null;}
+  const {digest,issuedAt,expiresAt,mode}=grant||{};
+  if(typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest)||
+    !Number.isSafeInteger(issuedAt)||!Number.isSafeInteger(expiresAt)||
+    issuedAt>Date.now()||expiresAt<=issuedAt||expiresAt-issuedAt>48*3600000||
+    !['test','generation'].includes(mode))return null;
+  const actual=Array.from(new Uint8Array(a),v=>v.toString(16).padStart(2,'0')).join('');
+  if(!matches(digest,actual))return null;
+  return {digest,expiresAt,mode};
 }
 
 // Bind a task to this gateway so an access code cannot browse unrelated jobs.
 async function taskProof(profile,taskId,namespace='vq-generated-task/v1/'){
   const key=await crypto.subtle.importKey('raw',encoder.encode(profile.key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-  const sig=await crypto.subtle.sign('HMAC',key,encoder.encode(namespace+taskId));
+  const scope=profile.guest?'guest/'+profile.guest+'/':'';
+  const sig=await crypto.subtle.sign('HMAC',key,encoder.encode(scope+namespace+taskId));
   return btoa(String.fromCharCode(...new Uint8Array(sig)));
 }
 function matches(expected,provided){
@@ -82,12 +98,25 @@ export async function handle(request,env,send=fetch){
   if(request.headers.get('origin')!==url.origin)return reply(403,{error:'origin'});
   const upload=action==='reference',mime=request.headers.get('content-type')||'';
   if(upload?mime!=='image/png':!/^application\/json(?:;|$)/i.test(mime))return reply(415,{error:'invalid_type'});
-  if(!await authorized(request,env.AI_ACCESS_CODE))return reply(401,{error:'access_denied'});
+  const grant=await authorization(request,env);
+  if(!grant)return reply(401,{error:'access_denied'});
+  if(!grant.owner&&Date.now()>=grant.expiresAt)return reply(401,{error:'guest_expired'});
   let profile;
   try{profile=connection(JSON.parse(env.AI_UPSTREAM),true);}catch{}
   if(!profile||profile.key===env.AI_ACCESS_CODE||new URL(profile.url).origin===url.origin)
     return reply(503,{error:'not_configured'});
-  if(url.pathname==='/api/ai/access')return reply(200,{ready:true,kind:profile.kind});
+  if(!grant.owner){
+    if(profile.kind!=='generation')return reply(403,{error:'mode_unavailable'});
+    profile.guest=grant.digest;
+    if(grant.mode==='test')profile.kind='generation-test';
+    const forward=send;
+    send=(...args)=>{
+      if(Date.now()>=grant.expiresAt)throw Error('guest_expired');
+      return forward(...args);
+    };
+  }
+  if(action==='access')return reply(200,grant.owner?{ready:true,kind:profile.kind}:
+    {ready:true,kind:profile.kind,expiresAt:grant.expiresAt});
   const media=action==='test';
   const required=media?'generation-test':action==='chat'?'chat':'generation';
   if(profile.kind!==required)return reply(403,{error:'mode_unavailable'});
@@ -106,13 +135,14 @@ export async function handle(request,env,send=fetch){
       if(action==='preview')return await preview(profile,body,controller.signal,send);
       const result=await generation(profile,action,body,controller.signal,send);
       const value=JSON.stringify(result);
-      if(value.includes(profile.key)||value.includes(env.AI_ACCESS_CODE))throw Error('echo');
+      if(value.includes(profile.key)||value.includes(env.AI_ACCESS_CODE)||value.includes(request.headers.get('authorization').slice(7)))throw Error('echo');
       return reply(200,result);
     }
     const text=media?await probeMedia(profile,body.type,controller.signal,send):await complete(profile,body.text,controller.signal,send);
     if(text.includes(env.AI_ACCESS_CODE))throw Error('echo');
     return reply(200,{text});
   }catch(error){
+    if(error.message==='guest_expired')return reply(401,{error:'guest_expired'});
     if(['invalid_input','price_changed','rate_limit','invalid_reference','upload_failed','upload_price_changed'].includes(error.message))
       return reply(error.message==='rate_limit'?429:400,{error:error.message});
     if(/^provider_(http_\d{3}|code_(-?\d+|unknown)|format)$|^upstream_network$/.test(error.message))

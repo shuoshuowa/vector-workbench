@@ -48,6 +48,7 @@ modal.innerHTML=`
     <section id="aiSharedFields" hidden>
       <p>输入站点提供的访问码。验证通过后由后台代为调用服务，页面不会收到服务商密钥。</p>
       <label id="aiCodeLabel">后台访问码<input id="aiCode" type="password" placeholder="输入访问码" maxlength="512" autocomplete="new-password"></label>
+      <p id="aiGuestNotice" hidden></p>
       <small>验证只在本页有效。刷新页面或切回个人接口后需重新验证。</small>
     </section>
     <p id="aiMessage" role="status"></p>
@@ -76,6 +77,7 @@ const studio=createStudio(opener,generationRequest,shared=>{
 },rememberChoice);
 
 const preferences=tabPreferences();
+let guestNotice='';
 let personal=preferences.current.active,access='',hosted=false,hostedKind='',busy=false,controller=null;
 let found=[],preferred=null,route=null;
 let displayURL=preferences.current.form?.url||'';
@@ -135,6 +137,8 @@ function render(){
   get('aiSave').textContent=hosted?(access?'退出后台':'验证并使用'):get('aiRemember').checked?'使用此配置':'暂存并使用';
   get('aiCode').disabled=!!access;
   get('aiCodeLabel').hidden=!!access;
+  get('aiGuestNotice').hidden=!guestNotice;
+  get('aiGuestNotice').textContent=guestNotice;
   get('aiTrial').hidden=!active||creation;
   get('aiMediaTrial').hidden=!media;
   get('aiTextTrial').hidden=media;
@@ -152,13 +156,13 @@ function kindChanged(){
 function enterStudio(){
   if(modal.open)modal.close();
   hosted=!!access;
-  studio.show(!!access,(access?hostedKind:personal?.kind)==='generation',hosted?null:personal?.preferred);
+  studio.show(!!access,(access?hostedKind:personal?.kind)==='generation',hosted?null:personal?.preferred,guestNotice);
 }
 get('aiCreate').onclick=enterStudio;
 get('aiKind').onchange=kindChanged;
 function switchMode(shared){
   if(busy)return;
-  if(!shared){access='';hostedKind='';}
+  if(!shared){access='';hostedKind='';guestNotice='';}
   hosted=shared;
   const stored=preferences.current.form;
   const values=stored||personal;
@@ -230,7 +234,7 @@ async function generationRequest(action,body){
   }
   try{return await service(action,access,body,signal);}
   catch(e){
-    if(['access_denied','not_configured','mode_unavailable'].includes(e.message)){
+    if(['access_denied','guest_expired','not_configured','mode_unavailable'].includes(e.message)){
       studio.reset();leaveHosted(failure(e));
       if(!modal.open)modal.showModal();
     }
@@ -364,6 +368,7 @@ function leaveHosted(reason){
 function failure(error){
   switch(error.message){
     case 'access_denied':return '访问码无效。';
+    case 'guest_expired':return '临时访问码已到期，请联系站点管理员。';
     case 'not_configured':return '访问码正确，站点尚未配置后台服务。';
     case 'static_only':return '当前是纯静态版，后台未启用。';
     case 'personal':return '个人接口未返回可用结果，请检查接口地址、模型、密钥和跨域设置。';
@@ -404,6 +409,7 @@ get('aiForm').onsubmit=async event=>{
     const result=await service('access',code,{},request.signal);
     if(result.ready!==true||request.signal.aborted)throw Error('invalid');
     studio.reset();access=code;hostedKind=result.kind;
+    guestNotice=Number.isSafeInteger(result.expiresAt)?'临时访问 · '+new Date(result.expiresAt).toLocaleString('zh-CN',{hour12:false})+' 到期（本地时间）':'';
     render();note('后台接口已解锁。');
     if(hostedKind==='generation')enterStudio();
   }catch(e){
@@ -422,7 +428,7 @@ async function sendTrial(type){
     const result=hosted?(await service(type?'test':'chat',access,body,request.signal)).text:(await direct({profile:personal,...body},request.signal)).text;
     if(!request.signal.aborted)get('aiAnswer').textContent=result;
   }catch(e){
-    if(hosted&&['access_denied','not_configured'].includes(e.message)){
+    if(hosted&&['access_denied','guest_expired','not_configured'].includes(e.message)){
       setBusy(false);leaveHosted(failure(e));
     }else get('aiAnswer').textContent=failure(e);
   }finally{clearTimeout(timer);controller=null;setBusy(false);}

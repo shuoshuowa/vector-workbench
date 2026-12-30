@@ -18,6 +18,7 @@ export function createStudio(opener,call,onSettings,onModelChoice=()=>{}){
       <button id="aiMinimize" title="收起窗口" aria-label="收起窗口">−</button>
     </header>
     <div class="ai-body">
+    <small id="genGuestNotice" hidden></small>
     <fieldset id="aiParameters">
       <div class="ai-choices" role="group" aria-label="生成类型">
         <button id="genImage" type="button">生成图片</button>
@@ -535,7 +536,9 @@ export function createStudio(opener,call,onSettings,onModelChoice=()=>{}){
     if(job&&!confirm('更换接口会停止本页查询，已提交的任务仍会运行。继续吗？'))return;
     onSettings();
   };
-  return {root,reset,hide,show(shared,ready,choice){
+  return {root,reset,hide,show(shared,ready,choice,guestNotice=''){
+    get('genGuestNotice').hidden=!shared||!guestNotice;
+    get('genGuestNotice').textContent=guestNotice;
     if(!models.length){
       preferred=choice||null;
       if(preferred){type=preferred.type==='video'?'video':'image';if(type==='video')removing=false;}
