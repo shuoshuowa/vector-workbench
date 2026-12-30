@@ -1,10 +1,14 @@
-# 矢量快改 · Vector Workbench
+# 矢量快改 AI · Vector Workbench
 
-在浏览器里改说明书、包装稿和多页 PDF。双击画板上的文字就能改字，拖动文本框就能重新排版，完成后导出一份副本。文件和编辑记录留在当前浏览器。
+这是独立的 `ai` 分支，保留说明书、包装稿、多画板和图层蒙版编辑功能。打开网页就能编辑，无需配置 AI 服务。
 
-**[打开在线工作台](https://vector.zhangshuo.work/)**　·　**[下载 Windows x64 便携版](https://github.com/shuoshuowa/vector-workbench/releases/latest/download/VectorWorkbench-Windows-x64.zip)**　·　**[下载两页示例 PDF](https://raw.githubusercontent.com/shuoshuowa/vector-workbench/main/examples/fold-guide.pdf)**　·　[最新发布](https://github.com/shuoshuowa/vector-workbench/releases/latest)　·　[本地运行](#本地运行)　·　[English](README.en.md)
+**[打开 AI 版](https://vector-ai.zhangshuo.work/)**　·　[接口与部署说明](docs/ai.md)　·　[原版工作台](https://vector.zhangshuo.work/)　·　[下载两页示例 PDF](https://raw.githubusercontent.com/shuoshuowa/vector-workbench/ai/examples/fold-guide.pdf)　·　[本地运行](#本地运行)　·　[English](README.en.md)
 
-[![矢量快改工作台：左侧图层列表、中间的阅读架说明书封面、右侧画板属性](docs/images/workbench.png)](https://vector.zhangshuo.work/)
+点左上角 **AI 创作** 打开可拖动的生成窗口，选择个人接口，或输入访问码使用站点后台。选择图片或视频，输入提示词，查看预计积分并确认提交。生成期间可收起窗口继续编辑，图片预览可用时可直接插入画板。
+
+生成请求只包含手动输入的提示词和生成参数，不会自动上传画板、图片或选中文字。仓库没有预设服务商或访问凭据。正式生成可能收费，GitHub 上的 Windows 稳定版仍为原版。
+
+[![矢量快改工作台，左侧图层列表、中间的阅读架说明书封面、右侧画板属性](docs/images/workbench.png)](https://vector-ai.zhangshuo.work/)
 
 ## 用一份说明书试试
 
@@ -64,7 +68,7 @@ PDF 的效果取决于原稿。可读取的文字支持改写；已经转曲的�
 安装 **Node.js 22 或更高版本** 后，在终端运行以下命令。
 
 ```sh
-git clone https://github.com/shuoshuowa/vector-workbench.git
+git clone --branch ai https://github.com/shuoshuowa/vector-workbench.git
 cd vector-workbench/online
 npm ci --omit=optional --ignore-scripts
 npm run build

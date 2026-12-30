@@ -1,10 +1,12 @@
-# Vector Workbench · 矢量快改
+# Vector Workbench AI · 矢量快改
 
 Edit a product manual directly on the artboard. Open a PDF, change a heading, move a clipped photo or resize a group, then export your pages as an editable PDF. The browser edition processes documents on the visitor’s device.
 
-**[Open the live editor](https://vector.zhangshuo.work/)** · **[Download for Windows x64](https://github.com/shuoshuowa/vector-workbench/releases/latest/download/VectorWorkbench-Windows-x64.zip)** · **[Download the two-page sample](https://raw.githubusercontent.com/shuoshuowa/vector-workbench/main/examples/fold-guide.pdf)** · [Latest release](https://github.com/shuoshuowa/vector-workbench/releases/latest) · [中文](README.md)
+**[Open the AI edition](https://vector-ai.zhangshuo.work/)** · [Original editor](https://vector.zhangshuo.work/) · [Download the two-page sample](https://raw.githubusercontent.com/shuoshuowa/vector-workbench/ai/examples/fold-guide.pdf) · [中文](README.md)
 
-[![Vector Workbench editing the Fold F/01 manual](docs/images/workbench.png)](https://vector.zhangshuo.work/)
+Use the floating AI panel to generate images or video from a prompt. Select a personal connection or unlock a hosted one with a site access code. The service receives your prompt and generation settings. Your design files stay on the device. Check the estimated credits before confirming a paid request. No service URL, credentials or model are preconfigured. For deployment see [the AI gateway guide](docs/ai.md). The Windows release on the main branch is for the original editor.
+
+[![Vector Workbench editing the Fold F/01 manual](docs/images/workbench.png)](https://vector-ai.zhangshuo.work/)
 
 Open the sample, switch to page two and double-click the heading. Type on the artboard, drag the text frame to reflow the paragraph, or switch to its object handles to scale the lettering. Alt-drag duplicates a selection. The layer panel supports drag-to-reorder and the inspector supports multi-object sizing, alignment and text style transfer.
 
@@ -25,7 +27,7 @@ Extract the entire portable ZIP, then launch **VectorWorkbench.exe** on Windows 
 With Node.js 22+:
 
 ```sh
-git clone https://github.com/shuoshuowa/vector-workbench.git
+git clone --branch ai https://github.com/shuoshuowa/vector-workbench.git
 cd vector-workbench/online
 npm ci --omit=optional --ignore-scripts
 npm run build

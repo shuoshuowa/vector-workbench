@@ -10,6 +10,10 @@ const headers = Object.fromEntries(fs.readFileSync(path.join(root,'_headers'),'u
   const i=line.indexOf(':');return [line.slice(0,i).trim(),line.slice(i+1).trim()];
 }));
 http.createServer((req,res)=>{
+  if(req.url.startsWith('/api/ai/')){
+    res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'});
+    res.end(JSON.stringify({error:'static_only'}));return;
+  }
   if (!['GET','HEAD'].includes(req.method)) {res.writeHead(405,{Allow:'GET, HEAD'});res.end();return;}
   let requested;
   try {requested=decodeURIComponent(new URL(req.url,'http://localhost').pathname);} catch {res.writeHead(400);res.end();return;}
@@ -17,7 +21,8 @@ http.createServer((req,res)=>{
   if (!file.startsWith(root+path.sep)||requested.includes('\0')||path.basename(file)==='_headers') {res.writeHead(404);res.end();return;}
   fs.stat(file,(err,stat)=>{
     if(err||!stat.isFile()){res.writeHead(404);res.end();return;}
-    res.writeHead(200,{...headers,'Content-Type':types[path.extname(file)]||'application/octet-stream','Content-Length':stat.size});
+    const policy=requested==='/ai-client.mjs'?{'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src https: http://localhost:* http://127.0.0.1:*"}:{};
+    res.writeHead(200,{...headers,...policy,'Content-Type':types[path.extname(file)]||'application/octet-stream','Content-Length':stat.size});
     if(req.method==='HEAD')res.end();else fs.createReadStream(file).on('error',()=>res.destroy()).pipe(res);
   });
 }).listen(port,'127.0.0.1',()=>console.log('矢量快改已启动：http://127.0.0.1:'+port));

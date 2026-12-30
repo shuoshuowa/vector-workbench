@@ -1,5 +1,10 @@
 {
-  "name": "vector-workbench",
+  "name": "vector-workbench-ai",
   "compatibility_date": "2025-08-01",
-  "assets": { "directory": "./dist" }
+  "main": "./ai-worker.mjs",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/ai/*", "/ai-client.mjs"]
+  }
 }
