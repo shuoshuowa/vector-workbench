@@ -127,6 +127,7 @@ function matches(o){
 }
 function reveal(id){if(!id)return;let parent=id;while(parent.includes('/')){parent=parent.slice(0,parent.lastIndexOf('/'));expanded.add(parent);}}
 function list(){
+  window.VectorBrowser?.beginTiles?.();
   const host=$('objects'),scroll=host.scrollTop,q=$('search').value.trim().toLocaleLowerCase(),d=doc();
   const layers=new Map();for(const o of d?.items||[])layers.set(layerKey(o),o.layer||'图层');
   if(!layers.has(layerScope))layerScope='';$('layerFilter').replaceChildren(new Option('所有图层',''),...Array.from(layers,([id,n])=>new Option(n,id)));$('layerFilter').value=layerScope;$('copyActiveLayer').disabled=!layerScope;
@@ -140,7 +141,8 @@ function list(){
     if(kids){const toggle=document.createElement('button');toggle.className='branch';toggle.innerHTML=svg('next');toggle.setAttribute('aria-expanded',String(expanded.has(o.id)));toggle.setAttribute('aria-label',(expanded.has(o.id)?'折叠':'展开')+o.name);toggle.onclick=()=>{if(expanded.has(o.id))expanded.delete(o.id);else expanded.add(o.id);list();};row.append(toggle);}
     else if(nested){const gap=document.createElement('span');gap.className='branch-gap';row.append(gap);}
     tile.className='tile';tile.innerHTML=svg(o.type);
-    if(['image','mask','group'].includes(o.type)&&o.hit.w>0&&o.hit.h>0){const k=24/Math.min(o.hit.w,o.hit.h);tile.innerHTML='';tile.style.backgroundImage='url("'+d.preview+'")';tile.style.backgroundSize=(d.width*k)+'px '+(d.height*k)+'px';tile.style.backgroundPosition=(12-(o.hit.x+o.hit.w/2)*k)+'px '+(12-(o.hit.y+o.hit.h/2)*k)+'px';}
+    if(['image','mask','group'].includes(o.type)&&window.VectorBrowser?.layerTile)VectorBrowser.layerTile(tile,o,d.preview);
+    else if(['image','mask','group'].includes(o.type)&&o.hit.w>0&&o.hit.h>0){const k=24/Math.min(o.hit.w,o.hit.h);tile.innerHTML='';tile.style.backgroundImage='url("'+d.preview+'")';tile.style.backgroundSize=(d.width*k)+'px '+(d.height*k)+'px';tile.style.backgroundPosition=(12-(o.hit.x+o.hit.w/2)*k)+'px '+(12-(o.hit.y+o.hit.h/2)*k)+'px';}
     else if(['shape','rect'].includes(o.type)&&o.fill){tile.innerHTML='';tile.classList.add('ink');tile.style.setProperty('--swatch',o.fill);}
     if(o.smart){
       tile.classList.add('smart-tile');tile.title='智能对象';

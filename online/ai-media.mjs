@@ -1,4 +1,5 @@
 import {readJson,validText} from './ai-protocol.mjs';
+import {percent} from './ai-progress.mjs';
 import {uploadReference,httpsURL,maxReferences} from './ai-upload.mjs';
 export {validText};
 
@@ -68,7 +69,7 @@ export async function mediaRequest(profile,action,body,signal,send=fetch){
     if(typeof body.taskId!=='string'||!body.taskId||body.taskId.length>300)throw Error('invalid_input');
     const status=await call(profile,'status?taskId='+encodeURIComponent(body.taskId),signal,send);
     if(![1,2,3,4].includes(status.status))throw Error('upstream_failed');
-    const result={status:status.status,progress:Math.max(0,Math.min(100,Number(status.progress)||0))};
+    const result={status:status.status,progress:percent(status.progress)};
     if(status.status===3){
       const url=new URL(array(status.outputs)[0]);
       if(url.protocol!=='https:'||url.username||url.password)throw Error('upstream_failed');

@@ -94,6 +94,39 @@
 #genResult .ai-actions {margin-top:10px;}
 #genDownload {color:var(--accent);font-size:13px;}
 #genPrompt {min-height:90px;max-height:190px;resize:vertical;}
+#aiStudio #genResolutionLabel {flex:1.42 1 114px;}
+#aiStudio #genResolution {padding-inline:7px;font-variant-numeric:tabular-nums;}
+#genProgress,#genPeek {--task-color:var(--accent);--task-bg:#f5f3ff;}
+#genProgress {
+  flex:none;min-width:0;padding:11px 17px 12px;background:var(--task-bg);border-bottom:1px solid var(--line);
+}
+#genProgress[data-state=done],#genPeek[data-state=done] {--task-color:#11754d;--task-bg:#edfaf3;}
+#genProgress:is([data-state=paused],[data-state=warning],[data-state=link]),
+#genPeek:is([data-state=paused],[data-state=warning],[data-state=link]) {--task-color:#905200;--task-bg:#fff8e8;}
+#genProgress[data-state=failed],#genPeek[data-state=failed] {--task-color:#a5362b;--task-bg:#fff2f1;}
+.gen-stage,#genPeek {display:flex;align-items:center;gap:7px;font-size:13px;color:var(--task-color);}
+.gen-stage strong,#genPeek strong {font-weight:600;}
+.gen-icon {display:grid;place-items:center;flex:none;width:15px;height:15px;border-radius:50%;line-height:1;font-size:11px;font-style:normal;background:var(--task-color);color:white;}
+.gen-icon::before {content:"!";}
+[data-state=done] .gen-icon::before {content:"✓";}
+[data-state=busy] .gen-icon {background:none;border:2px solid #d2cbf3;border-top-color:var(--task-color);animation:vqTaskSpin .9s linear infinite;}
+[data-state=busy] .gen-icon::before {content:none;}
+#genPhase {margin-right:auto;}
+#genElapsed,#genPeek span,#genPercent {font-variant-numeric:tabular-nums;font-size:12px;}
+#genElapsed {color:#52566d;}
+#genReveal {color:var(--task-color);padding:2px 3px;font-size:12px;font-weight:600;background:transparent;}
+.gen-track {background:#dedbf1;height:5px;border-radius:6px;margin-top:10px;overflow:hidden;}
+.gen-track i {display:block;height:100%;border-radius:inherit;background:var(--task-color);transition:width .3s;}
+.gen-track:not([aria-valuenow]) i {width:33%;animation:vqTaskRun 1.7s ease-in-out infinite;}
+.gen-detail {font-size:12px;color:var(--muted);line-height:1.55;margin-top:6px;overflow-wrap:anywhere;}
+#genPeek {position:fixed;z-index:89;right:16px;top:65px;padding:10px 14px;border-radius:10px;background:var(--task-bg);border:1px solid var(--line);box-shadow:0 3px 16px #22213b1c;}
+#genPeek[hidden] {display:none;}
+@keyframes vqTaskRun {0%{transform:translateX(-105%)}100%{transform:translateX(310%)}}
+@keyframes vqTaskSpin {to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){
+  [data-state=busy] .gen-icon,.gen-track:not([aria-valuenow]) i {animation:none;}
+  .gen-track:not([aria-valuenow]) i {width:100%;opacity:.5;}
+}
 #aiReferences {margin-top:12px;}
 .ref-title,.ref-actions,#refList {display:flex;align-items:center;gap:6px;}
 .ref-title strong {font-size:13px;font-weight:550;}

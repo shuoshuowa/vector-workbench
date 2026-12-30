@@ -18,14 +18,18 @@ const VectorDelivery=(()=>{
       bounds.x=Math.min(bounds.x,left);bounds.y=Math.min(bounds.y,top);bounds.w=right-bounds.x;bounds.h=bottom-bounds.y;
     }return bounds;
   }
-  function isolate(page,id){
+  function isolate(page,id,thumbnail=false){
     M.mount(page);const el=M.find(page,id);if(!el)throw Error('请重新选择要导出的元素。');
     const b=visualBox(page,el),out=M.board(b.w,b.h,page.dataset.boardUnit||'mm');if(page.dataset.psdResolution)out.dataset.psdResolution=page.dataset.psdResolution;
     const name=el.dataset.name||el.dataset.text?.slice(0,36)||M.names[el.dataset.kind]||'元素';out.dataset.boardName=name;
     let branch=el.cloneNode(true);
     for(let parent=el.parentElement;parent!==page;parent=parent.parentElement){const shell=parent.cloneNode(false);shell.append(branch);branch=shell;}
     const group=M.make('g',{transform:'translate('+(-b.x)+' '+(-b.y)+')'});group.append(branch);out.append(group);
-    const defs=M.make('defs');out.prepend(defs);for(const style of page.querySelectorAll('style'))out.prepend(style.cloneNode(true));
+    const defs=M.make('defs');out.prepend(defs);
+    for(const style of page.querySelectorAll('style')){
+      if(thumbnail&&!el.querySelector('text')&&style.textContent.trim().startsWith('@font-face'))continue;
+      out.prepend(style.cloneNode(true));
+    }
     const handled=new Set();
     function dependencies(node){for(const n of [node,...node.querySelectorAll('*')])for(const attr of n.attributes){
       const refs=[...attr.value.matchAll(/url\(\s*["']?#([^)"'\s]+)["']?\s*\)/g)].map(m=>m[1]);
@@ -129,5 +133,23 @@ const VectorDelivery=(()=>{
       return {blob,bounds};
     }finally{M.mount(page);}
   }
-  return {output,openProject,reference};
+  async function thumbnail(page,id){
+    // SVG getBBox() loses geometry under display:none. Measure only the
+    // target's ancestry in the offscreen document, restoring it before await.
+    const hidden=[];
+    for(let n=M.find(page,id);n&&n!==page;n=n.parentElement){
+      if(n.dataset.vqHidden==='1'&&n.getAttribute('display')==='none')hidden.push(n);
+    }
+    let fragment;
+    try{
+      for(const node of hidden)node.removeAttribute('display');
+      fragment=isolate(page,id,true);
+    }finally{for(const node of hidden)node.setAttribute('display','none');}
+    const box=Artboards.viewBox(fragment);
+    if(!(box.width>0&&box.height>0))return null;
+    const scale=64/Math.max(box.width,box.height);
+    const c=await VectorFormats.canvasOf(fragment,Math.max(1,Math.round(box.width*scale)),Math.max(1,Math.round(box.height*scale)));
+    try{return c.toDataURL('image/png');}finally{c.width=1;}
+  }
+  return {output,openProject,reference,thumbnail};
 })();

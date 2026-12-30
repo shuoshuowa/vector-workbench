@@ -1,4 +1,5 @@
 import {readJson,validText} from './ai-protocol.mjs';
+import {percent} from './ai-progress.mjs';
 
 // Personal OpenAI-compatible gateways expose IDs, sometimes without any
 // capability metadata. Treat name matches as hints, not a price or permission.
@@ -11,10 +12,44 @@ const fields=(m,type)=>{
   return type==='image'?caps.some(v=>/^(image|images|images\/generations|image[-_]generation|openai[-_]image)$/.test(v)):
     caps.some(v=>/^(videos?|openai[-_]video|video[-_]generation)$/.test(v));
 };
+export const qualityLabel=name=>({
+  '默认':'默认',auto:'自动',low:'低 · 快速',medium:'中 · 标准',high:'高 · 精细',xhigh:'超高',max:'最高',
+  standard:'标准',hd:'高清', '1k':'1K','2k':'2K','4k':'4K'
+})[String(name).toLowerCase()]||String(name);
+function qualityOptions(id){
+  if(/grok-imagine-image-2\.0/i.test(id))return ['默认','low','medium'];
+  if(/grok-imagine-image/i.test(id))return ['默认'];
+  if(/dall[-_]?e[-_]?3/i.test(id))return ['默认','standard','hd'];
+  if(/dall[-_]?e[-_]?2/i.test(id))return ['默认','standard'];
+  const list=['默认','low','medium','high'];
+  if(/gpt[-_]image[-_]2\.[56][-_](?:flare|sunburst)/i.test(id))list.push('xhigh','max');
+  return list;
+}
+const largeSizes={
+  '1:1':['1536x1536','2048x2048','2880x2880'],
+  '3:2':['1920x1280','2304x1536','3456x2304'],
+  '2:3':['1280x1920','1536x2304','2304x3456'],
+  '16:9':['2048x1152','2560x1440','3840x2160'],
+  '9:16':['1152x2048','1440x2560','2160x3840']
+};
+export function outputOptions(model,ratio){
+  if(!model?.compatible||model.type!=='image')return [];
+  const meta=model.meta||{};
+  if(meta.resolutions?.length)return ['默认',...meta.resolutions.filter(x=>x!=='默认')];
+  if(meta.sizes?.length){
+    const [a,b]=ratio.split(':').map(Number);
+    return meta.sizes.filter(value=>{
+      const [w,h]=value.split('x').map(Number);return Math.abs(w/h-a/b)<.01;
+    });
+  }
+  if(/grok-imagine-image/i.test(model.model))return ['默认','1k','2k'];
+  if(/gpt[-_]image[-_]2(?:$|[.\-_])/i.test(model.model)&&sizes[ratio])return [sizes[ratio],...largeSizes[ratio]];
+  return [];
+}
 export function compatibleModel(model,type,basis='manual'){
   const video=type==='video',meta=model.meta||{};
   const choices=meta.ratios?.length?meta.ratios:video?['16:9','9:16']:['1:1','3:2','2:3','16:9','9:16'];
-  const qualities=meta.qualities?.length?meta.qualities:['默认'];
+  const qualities=meta.qualities?.length?meta.qualities:video?['默认']:qualityOptions(model.model);
   return {...model,type,basis,compatible:true,channel:'v1',title:'兼容接口 /v1',
     limit:video?0:meta.limit??(/dall[-_]?e[-_]?3/i.test(model.model)?0:16),
     ratios:choices,times:video?(meta.times?.length?meta.times:[0,4,8,12]):[0],
@@ -30,7 +65,9 @@ export function compatibleCatalog(items){
     const limit=m.inputImagesMax??m.max_input_images??params.input_references?.max;
     const meta={
       ratios:strings(m.aspectRatios??m.aspect_ratios??params.aspect_ratio?.values).filter(v=>/^\d{1,3}:\d{1,3}$/.test(v)),
-      qualities:strings(m.qualities??params.quality?.values).filter(s=>s.length<=40),
+      qualities:[...new Set(strings(Array.isArray(m.qualities)?m.qualities.map(q=>q?.quality??q):params.quality?.values).filter(s=>s.length<=40))],
+      resolutions:strings(m.resolutions??params.resolution?.values).filter(s=>s.length<=40),
+      sizes:strings(m.sizes??params.size?.values).filter(s=>/^\d{2,5}x\d{2,5}$/.test(s)),
       times:(Array.isArray(m.duration?.options)?m.duration.options:[]).filter(n=>Number.isInteger(n)&&n>0),
       limit:Number.isInteger(limit)&&limit>=0?Math.min(limit,32):null
     };
@@ -91,7 +128,7 @@ export async function compatibilityRequest(profile,action,body,signal,send=fetch
       return url?{status:3,url:resultURL(url,profile)}:{status:3,contentId:body.taskId};
     }
     if(!['queued','pending','in_progress','processing','running','submitted'].includes(state))throw Error('invalid_result');
-    return {status:state==='queued'?1:2,progress:Math.min(100,Math.max(0,parseFloat(result.progress)||0))};
+    return {status:state==='queued'?1:2,progress:percent(result.progress)};
   }
   if(action!=='create'||!body?.confirm||!validText(body.prompt)||!body.model||!['image','video'].includes(body.type))
     throw Error('invalid_input');
@@ -106,7 +143,13 @@ export async function compatibilityRequest(profile,action,body,signal,send=fetch
     return {taskId};
   }
   params.n=1;
-  if(sizes[body.ratio])params.size=sizes[body.ratio];
+  if(body.resolution&&body.resolution!=='默认'){
+    if(/^\d{2,5}x\d{2,5}$/.test(body.resolution))params.size=body.resolution;
+    else{
+      params.resolution=body.resolution;
+      params.aspect_ratio=body.ratio;
+    }
+  }else if(sizes[body.ratio])params.size=sizes[body.ratio];
   if(body.quality&&body.quality!=='默认')params.quality=body.quality;
   const images=body.images||[];
   let result;

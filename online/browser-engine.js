@@ -230,4 +230,47 @@ async function request(route,opts={}){
 }
 window.VectorBrowser={request,maskThumbnail:id=>current()?.getElementById(id)?.firstElementChild?.getAttribute('href'),maskSource:id=>PixelMask.source(current(),row(id)),smartCount:id=>SmartObjects.placements(pages,id).length,artboards:boardList,artPreview:i=>new Blob([svgCache.get(pages[i])||M.xml(pages[i])],{type:'image/svg+xml'}),scene:()=>M.scene(current()),sourceHits:(...point)=>M.sourceHits(current(),...point)};
 window.VectorBrowser.reference=options=>VectorDelivery.reference(current(),options);
+// Thumbnails share work between list rebuilds. A page preview URL identifies
+// the committed revision and is never used as the layer's actual artwork.
+const tileCache=new Map(),tileJobs=new Map(),tileTasks=new WeakMap();
+let activeTiles=0;
+function pumpTiles(){
+  while(activeTiles<2&&tileJobs.size){
+    const [tile,job]=tileJobs.entries().next().value;
+    tileJobs.delete(tile);
+    if(job.revision!==preview||!job.tile.isConnected)continue;
+    const cached=tileCache.get(job.key);
+    if(cached){cached.then(job.apply);continue;}
+    activeTiles++;
+    const pending=VectorDelivery.thumbnail(current(),job.id).catch(()=>null);
+    tileCache.set(job.key,pending);
+    if(tileCache.size>240)tileCache.delete(tileCache.keys().next().value);
+    pending.then(job.apply).finally(()=>{activeTiles--;pumpTiles();});
+  }
+}
+const tileObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries){
+    if(!entry.isIntersecting)continue;
+    tileObserver.unobserve(entry.target);
+    const job=tileTasks.get(entry.target);
+    if(!job||!job.tile.isConnected)continue;
+    const cached=tileCache.get(job.key);
+    if(cached)cached.then(job.apply);
+    else tileJobs.set(job.tile,job);
+  }
+  pumpTiles();
+},{rootMargin:'100px'});
+window.VectorBrowser.beginTiles=()=>{tileObserver.disconnect();tileJobs.clear();};
+window.VectorBrowser.layerTile=(tile,item,revision)=>{
+  const id=item.cloneOf||item.id,key=revision+'|'+id;
+  tile.classList.add('layer-picture');
+  const icon=tile.firstElementChild;
+  const apply=url=>{
+    if(!url||!tile.isConnected)return;
+    const img=new Image();img.alt='';img.src=url;img.draggable=false;
+    icon?.remove();tile.prepend(img);
+  };
+  tileTasks.set(tile,{id,revision,key,tile,apply});
+  tileObserver.observe(tile);
+};
 })();
